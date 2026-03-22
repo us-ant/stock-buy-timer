@@ -1,0 +1,51 @@
+﻿ticker,market_cap_b,target_mean,trailing_pe,industry,industry_avg_pe
+NVDA,4197.5,269.226,35.244896,Semiconductors,44.2
+AAPL,3644.9,295.43536,31.351456,Consumer Electronics,31.4
+GOOGL,3641.2,376.75394,27.844587,Internet Content & Information,26.9
+GOOG,3614.5,359.52942,27.614605,Internet Content & Information,26.9
+MSFT,2838.2,594.6217,23.926691,Software - Infrastructure,59.8
+AMZN,2204.6,280.46774,28.642956,Internet Retail,26.6
+META,1501.7,863.62933,25.25138,Internet Content & Information,26.9
+AVGO,1472.2,472.00763,60.64649,Semiconductors,44.2
+TSLA,1380.7,421.2722,343.88782,Auto Manufacturers,343.9
+ASML,517.2,1471.0496,46.513065,Semiconductor Equipment & Materials,43.4
+MU,476.9,512.675,19.957527,Semiconductors,44.2
+COST,431.6,1067.0938,50.51065,Discount Stores,50.5
+NFLX,389.5,113.20689,36.292492,Entertainment,36.3
+AMD,328.3,289.6087,76.84351,Semiconductors,44.2
+CSCO,306.8,88.80857,27.931656,Communication Equipment,27.9
+LRCX,286.8,274.90323,46.98765,Semiconductor Equipment & Materials,43.4
+AZN,284.6,208.43333,28.073395,Drug Manufacturers - General,24.3
+AMAT,283.4,410.625,36.62154,Semiconductor Equipment & Materials,43.4
+TMUS,233.2,268.72,21.46962,Telecom Services,13.4
+LIN,226.2,515.8165,33.43493,Specialty Chemicals,33.4
+INTC,219.1,47.11098,,Semiconductors,44.2
+PEP,205.2,171.2381,25.006666,Beverages - Non-Alcoholic,25.0
+KLAC,196.9,1676.3667,43.66754,Semiconductor Equipment & Materials,43.4
+AMGN,187.5,350.55173,24.44132,Drug Manufacturers - General,24.3
+TXN,170.4,221.54968,34.34679,Semiconductors,44.2
+GILD,170.3,157.42857,20.237463,Drug Manufacturers - General,24.3
+ISRG,169.8,606.52515,60.579216,Medical Instruments & Supplies,60.6
+ADI,151.1,384.53125,56.46533,Semiconductors,44.2
+BKNG,139.4,5802.2285,26.109776,Travel Services,29.0
+QCOM,138.7,156.96297,26.189514,Semiconductors,44.2
+PDD,136.6,148.45547,9.5998,Internet Retail,26.6
+PANW,133.0,207.74898,91.03352,Software - Infrastructure,59.8
+INTU,126.8,610.1567,29.678175,Software - Application,40.4
+CMCSA,105.7,33.01136,5.3840446,Telecom Services,13.4
+SBUX,105.4,99.9375,77.125,Restaurants,77.1
+CRWD,103.7,490.4775,,Software - Infrastructure,59.8
+CEG,102.1,394.0958,38.15832,Utilities - Independent Power Producers,38.2
+ADBE,101.9,328.18823,14.452533,Software - Application,40.4
+MAR,84.7,356.12,33.658947,Lodging,33.7
+MELI,82.9,2610.8462,41.49569,Internet Retail,26.6
+SNPS,80.5,537.75,64.565285,Software - Infrastructure,59.8
+CDNS,78.3,371.81924,69.92611,Software - Application,40.4
+REGN,77.5,872.85187,17.668034,Biotechnology,17.7
+ABNB,77.0,144.98611,31.811882,Travel Services,29.0
+ORLY,73.7,105.72,29.39394,Auto Parts,29.4
+CTAS,71.7,217.05882,38.73434,Specialty Business Services,29.7
+ADSK,52.6,331.75195,47.41683,Software - Application,40.4
+CPRT,31.8,42.66667,20.666666,Specialty Business Services,29.7
+DXCM,26.1,86.11538,32.033493,Medical Devices,32.0
+MRNA,20.4,43.75,,Biotechnology,17.7
