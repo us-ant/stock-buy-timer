@@ -8,7 +8,7 @@ import streamlit as st
 import yfinance as yf
 
 st.set_page_config(
-    page_title="투자 도우미 · V5.8",
+    page_title="투자 도우미 · V5.12",
     layout="wide",
     initial_sidebar_state="auto",
 )
@@ -16,18 +16,12 @@ st.set_page_config(
 # -----------------------------------
 # 1번 프로젝트: 매수 타이밍 도우미
 # -----------------------------------
-# S&P 500 추종 ETF의 주식 비중을 회사별로 합산한 관찰 목록.
-# 사용자별 선택 대신 구성 변경 시에만 스냅샷을 교체한다.
-from hashlib import sha256
-from io import BytesIO
+# S&P 500 기업 시가총액 순위.
+
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from zipfile import ZipFile
-from xml.etree import ElementTree as ET
 import os
 
-SPY_SOURCE = "https://www.ssga.com/library-content/products/fund-data/etfs/us/holdings-daily-us-en-spy.xlsx"
-SPY_PAGE = "https://www.ssga.com/us/en/individual/etfs/state-street-spdr-sp-500-etf-trust-spy"
 SNAPSHOT_PATH = Path.home() / ".stock_buy_timer" / "spy_top50_v1.json"
 KOREAN_NAMES = {'AAPL': '애플',
  'ABBV': '애브비',
@@ -91,12 +85,14 @@ KOREAN_NAMES = {'AAPL': '애플',
  'LOW': '로우스',
  'LRCX': '램리서치',
  'LULU': '룰루레몬',
+ 'NKE': '나이키',
  'MA': '마스터카드',
  'MCD': '맥도날드',
  'MDLZ': '몬델리즈',
  'META': '메타',
  'MRK': '머크',
  'MS': '모건스탠리',
+ 'DELL':'델 테크놀로지스',
  'MSFT': '마이크로소프트',
  'MU': '마이크론',
  'NEE': '넥스트에라 에너지',
@@ -135,93 +131,6 @@ KOREAN_NAMES = {'AAPL': '애플',
  'XOM': '엑슨모빌',
  'YUM': '얌 브랜즈'}
 SEED_CODES = "AAPL MSFT NVDA GOOGL AMZN AVGO META LLY BRK-B TSLA MU JPM V AMD JNJ XOM WMT MA ABBV CSCO COST PLTR PG CVX KO PANW GE MRK HD UNH BAC PM RTX INTC AMGN IBM TMO NFLX CAT TXN CRWD AMAT GS LIN DIS WFC LRCX ORCL MCD ANET".split()
-SEED = {"day": "2026-12-15", "signature": "b5be96148b8c672a125bfff548d83452bc4b2ca603e9a640dbff807bbc5b6999",
-        "rows": [[KOREAN_NAMES[t],t] for t in SEED_CODES]}
-
-
-def holding_rows(raw):
-    # Read the small, known XLSX worksheet without an additional Excel dependency.
-    with ZipFile(BytesIO(raw)) as book:
-        def read_xml(name):
-            if book.getinfo(name).file_size > 4000000:
-                raise ValueError("자료 크기 초과")
-            return ET.fromstring(book.read(name))
-        strings = []
-        if "xl/sharedStrings.xml" in book.namelist():
-            strings = ["".join(t.text or "" for t in s.findall(".//{*}t"))
-                       for s in read_xml("xl/sharedStrings.xml").findall("{*}si")]
-        for row in read_xml("xl/worksheets/sheet1.xml").findall(".//{*}row"):
-            out = {}
-            for cell in row.findall("{*}c"):
-                key = cell.get("r","").rstrip("0123456789")
-                val = cell.findtext("{*}v",default="")
-                if cell.get("t")=="s":
-                    val = strings[int(val)]
-                elif cell.get("t")=="inlineStr":
-                    val = "".join(t.text or "" for t in cell.findall(".//{*}t"))
-                out[key] = str(val).strip()
-            yield out
-
-
-def parse_spy(raw):
-    rows = list(holding_rows(raw))
-    if not any(r.get("B")=="SPY" for r in rows[:5]):
-        raise ValueError("펀드 불일치")
-    text = next(r["B"] for r in rows[:5] if r.get("A","").startswith("Holdings"))
-    d,m,y = re.search(r"(\d{1,2})-([A-Za-z]{3})-(\d{4})",text).groups()
-    month = "jan feb mar apr may jun jul aug sep oct nov dec".split().index(m.lower())+1
-    day = datetime(int(y),month,int(d)).date()
-    if day > datetime.now(timezone.utc).date()+timedelta(days=1):
-        raise ValueError("날짜 오류")
-    start = next(i for i,r in enumerate(rows[:10]) if r.get("B")=="Ticker" and r.get("C")=="Identifier" and r.get("E")=="Weight")
-    issuers, symbols = {},set()
-    for row in rows[start+1:]:
-        ticker = row.get("B","").replace(".", "-")
-        identifier = row.get("C","")
-        if not re.fullmatch("[A-Z]{1,6}(-[A-Z])?",ticker) or not re.fullmatch("[A-Z0-9]{9}",identifier):
-            continue
-        if ticker in symbols:
-            raise ValueError("티커 중복")
-        weight = float(row["E"])
-        if not 0 <= weight < 40:
-            raise ValueError("비중 오류")
-        symbols.add(ticker)
-        # The CUSIP issuer prefix groups multiple share classes of one company.
-        issuers.setdefault(identifier[:6],[]).append((weight,ticker,row["A"]))
-    if len(issuers)!=500:
-        raise ValueError("500개 기업을 확인하지 못했습니다.")
-    ranked = []
-    for parts in issuers.values():
-        primary = next((p for p in parts if p[1]=="GOOGL"),max(parts))
-        _,ticker,name = primary
-        ranked.append((sum(p[0] for p in parts),ticker,KOREAN_NAMES.get(ticker,name)))
-    if not 97 < sum(item[0] for item in ranked) < 101:
-        raise ValueError("주식 비중 불일치")
-    ranked.sort(key=lambda row: (-row[0],row[1]))
-    signature = sha256(" ".join(sorted(symbols)).encode()).hexdigest()
-    return {"day":day.isoformat(),"signature":signature,
-            "rows":[[name,ticker] for _,ticker,name in ranked[:50]]}
-
-
-def saved_snapshot(path):
-    try:
-        snap=json.loads(path.read_text(encoding="utf-8"))
-        rows=snap["rows"]
-        date=datetime.strptime(snap["day"],"%Y-%m-%d").date()
-        if (SEED["day"]<=date.isoformat()<=datetime.now(timezone.utc).date().isoformat()
-                and re.fullmatch("[0-9a-f]{64}",snap["signature"])
-                and len(rows)==len({t for _,t in rows})==50
-                and all(isinstance(n,str) and n and re.fullmatch("[A-Z]{1,6}(-[A-Z])?",t) for n,t in rows)):
-            return snap
-    except (OSError,ValueError,KeyError,TypeError):
-        pass
-    return SEED
-
-
-def rebalance(previous, candidate):
-    if candidate["day"] < previous["day"] or previous["signature"] == candidate["signature"]:
-        return previous
-    return candidate
 
 
 def persist_snapshot(path, snapshot):
@@ -234,50 +143,6 @@ def persist_snapshot(path, snapshot):
         Path(tmp.name).unlink(missing_ok=True)
 
 
-@st.cache_data(ttl=86400, show_spinner=False, max_entries=2)
-def daily_universe(check_date):
-    old = saved_snapshot(SNAPSHOT_PATH)
-    try:
-        req = Request(SPY_SOURCE,headers={"User-Agent":"Mozilla/5.0"})
-        with urlopen(req,timeout=10) as response:
-            raw=response.read(2000001)
-        if len(raw)>2000000:
-            raise ValueError("파일 크기 초과")
-        candidate = parse_spy(raw)
-    except Exception:
-        return old, "최신 구성을 확인할 수 없어 마지막으로 확인한 목록을 사용합니다.", None
-    if candidate["day"] < old["day"]:
-        return old, "이전 날짜의 자료가 수신되어 현재 목록을 유지합니다.", None
-    current = rebalance(old,candidate)
-    if current is not old:
-        try:
-            persist_snapshot(SNAPSHOT_PATH,current)
-        except OSError:
-            return current, "갱신한 목록을 디스크에 저장하지 못했습니다.",candidate["day"]
-    return current, "", candidate["day"]
-
-
-def top_companies():
-    # Check once per Korean calendar day when an analysis page is visited.
-    check_date=(datetime.now(timezone.utc)+timedelta(hours=9)).date().isoformat()
-    snapshot,notice,observed=daily_universe(check_date)
-    st.caption(f"S&P 500 상위 50개 기업 · 선정일 {snapshot['day']}")
-    if notice:
-        st.caption(notice)
-    with st.expander("선정 기준과 기업 목록"):
-        st.caption("SPY가 보유한 주식을 기업별로 묶고 비중이 큰 50개사를 선정합니다. 구성 종목이 바뀔 때만 다시 선정합니다. 순위는 선정일 기준입니다.")
-        if observed:
-            st.caption(f"[SPY 보유 내역]({SPY_PAGE}) · {observed} 기준")
-        records = pd.DataFrame(snapshot["rows"],columns=["기업명","티커"])
-        records.insert(0,"순위",range(1,51))
-        st.dataframe(records,hide_index=True,width="stretch",height=330)
-    return [(name,symbol) for name,symbol in snapshot["rows"]]
-
-
-# -----------------------------------
-# 2번 프로젝트: 배당률 관점 페이지
-# ProShares NOBL holdings 기준으로 정리한 2026 배당귀족주
-# -----------------------------------
 DIVIDEND_ARISTOCRATS = [
     {"name": "The Coca-Cola Co.", "ticker": "KO", "yf_ticker": "KO", "sector": "Consumer Staples", "years": 63},
     {"name": "Colgate-Palmolive Co.", "ticker": "CL", "yf_ticker": "CL", "sector": "Consumer Staples", "years": 63},
@@ -368,56 +233,6 @@ def safe_round(value, digits=2):
     return round(float(value), digits)
 
 
-def calc_drop_pct(current_price, high_price):
-    if current_price in (None, 0) or high_price in (None, 0):
-        return None
-    return round((high_price - current_price) / high_price * 100, 1)
-
-
-def calc_gap(current_drop, crisis_drop):
-    if current_drop is None or crisis_drop is None:
-        return None
-    if pd.isna(current_drop) or pd.isna(crisis_drop):
-        return None
-    return round(crisis_drop - current_drop, 1)
-
-
-def calc_progress(current_drop, crisis_drop):
-    if current_drop is None or crisis_drop in (None, 0):
-        return None
-    if pd.isna(current_drop) or pd.isna(crisis_drop):
-        return None
-    return round(min((current_drop / crisis_drop) * 100, 100), 1)
-
-
-def proximity_label(gap):
-    if gap is None or pd.isna(gap):
-        return "⚪ 데이터 없음"
-    if gap <= 0:
-        return "🔴 도달/초과"
-    if gap <= 3:
-        return "🟠 매우 근접"
-    if gap <= 7:
-        return "🟡 근접"
-    if gap <= 12:
-        return "🟢 조금 남음"
-    return "⚪ 아직 멂"
-
-
-def drop_band(drop):
-    if drop is None or pd.isna(drop):
-        return "⚪ 데이터 없음"
-    if drop >= 40:
-        return "🔴 40%+"
-    if drop >= 30:
-        return "🟠 30%+"
-    if drop >= 20:
-        return "🟡 20%+"
-    if drop >= 10:
-        return "🟢 10%+"
-    return "⚪ 10% 미만"
-
-
 def fmt_money(x):
     if x is None or pd.isna(x):
         return "-"
@@ -482,21 +297,6 @@ def get_hist_series(hist_df, field, ticker):
         return pd.Series(dtype="float64")
 
 
-def calc_crisis_drop(hist_df, ticker):
-    close_series = get_hist_series(hist_df, "Close", ticker).dropna()
-    if close_series.empty:
-        return None
-
-    close_series = close_series.sort_index()
-    running_peak = close_series.cummax()
-    drawdown = (running_peak - close_series) / running_peak * 100
-    max_drawdown = drawdown.max()
-
-    if max_drawdown is None or pd.isna(max_drawdown):
-        return None
-    return round(float(max_drawdown), 1)
-
-
 def build_external_links(ticker):
     ticker_lower = str(ticker).lower()
     return {
@@ -523,53 +323,6 @@ def build_dividend_links(display_ticker, yf_ticker, company_name):
     }
 
 
-def sort_work_df(df, sort_key):
-    if sort_key == "선정 순위":
-        return df.sort_values("기본순서").reset_index(drop=True)
-
-    if sort_key == "팬데믹까지 남은 폭(가까운 순)":
-        return df.sort_values(
-            by=["팬데믹까지 남은 폭(%p)", "현재 하락률(%)"],
-            ascending=[True, False],
-            na_position="last",
-        ).reset_index(drop=True)
-
-    if sort_key == "2008 금융위기까지 남은 폭(가까운 순)":
-        return df.sort_values(
-            by=["금융위기까지 남은 폭(%p)", "현재 하락률(%)"],
-            ascending=[True, False],
-            na_position="last",
-        ).reset_index(drop=True)
-
-    if sort_key == "현재 하락률(큰 순)":
-        return df.sort_values(
-            by=["현재 하락률(%)", "팬데믹까지 남은 폭(%p)"],
-            ascending=[False, True],
-            na_position="last",
-        ).reset_index(drop=True)
-
-    if sort_key == "현재가(낮은 순)":
-        return df.sort_values(by="현재가", ascending=True, na_position="last").reset_index(drop=True)
-
-    return df.sort_values(by="기업명", ascending=True, na_position="last").reset_index(drop=True)
-
-
-def sort_dividend_df(df, sort_key):
-    if sort_key == "배당 매력도 높은 순":
-        return df.sort_values(by=["배당 매력 점수", "배당률 갭(%p)", "현재 배당률(%)"], ascending=[False, False, False], na_position="last")
-    if sort_key == "현재 배당률 높은 순":
-        return df.sort_values(by=["현재 배당률(%)", "5년 평균 배당률(%)"], ascending=[False, False], na_position="last")
-    if sort_key == "5년 평균 대비 상단 갭 큰 순":
-        return df.sort_values(by=["배당률 갭(%p)", "현재 배당률(%)"], ascending=[False, False], na_position="last")
-    if sort_key == "연속 배당성장 연수 높은 순":
-        return df.sort_values(by=["연속 배당성장 연수", "현재 배당률(%)"], ascending=[False, False], na_position="last")
-    if sort_key == "연간 배당금 높은 순":
-        return df.sort_values(by=["연간 배당금(TTM,$)", "현재 배당률(%)"], ascending=[False, False], na_position="last")
-    if sort_key == "현재가 낮은 순":
-        return df.sort_values(by=["현재가", "현재 배당률(%)"], ascending=[True, False], na_position="last")
-    return df.sort_values(by=["기업명"], ascending=[True], na_position="last")
-
-
 def infer_payout_frequency(dividend_series):
     valid = dividend_series.dropna()
     valid = valid[valid > 0]
@@ -594,7 +347,7 @@ def calc_ttm_dividend(dividend_series, as_of_date=None):
         return None
 
     end_date = pd.Timestamp(as_of_date) if as_of_date is not None else pd.Timestamp(valid.index.max())
-    start_date = end_date - pd.Timedelta(days=365)
+    start_date = end_date - pd.DateOffset(years=1)
     ttm = valid[(valid.index > start_date) & (valid.index <= end_date)].sum()
     if pd.isna(ttm):
         return None
@@ -619,7 +372,7 @@ def build_ttm_yield_series(close_series, dividend_series, years=5):
             continue
         data[dt] = float(ttm) / float(price) * 100
 
-    return pd.Series(data, dtype="float64")
+    return pd.Series(data, dtype="float64").tail(years*12)
 
 
 def build_yearly_dividend_table(close_series, dividend_series, years=5):
@@ -629,7 +382,7 @@ def build_yearly_dividend_table(close_series, dividend_series, years=5):
     if close_series.empty:
         return pd.DataFrame(columns=["연도", "연간 배당금($)", "연말 종가($)", "연말 기준 배당률(%)"])
 
-    latest_year = int(close_series.index.max().year)
+    latest_year = min(int(close_series.index.max().year),datetime.now(timezone.utc).year-1)
     start_year = latest_year - years + 1
     rows = []
     for year in range(start_year, latest_year + 1):
@@ -731,176 +484,6 @@ def enrich_dividend_scores(df):
     return work
 
 
-def dividend_score_badge(score):
-    if score is None or pd.isna(score):
-        return "⚪ 데이터 부족"
-    if score >= 85:
-        return "🔥 최상위"
-    if score >= 70:
-        return "🟢 매력적"
-    if score >= 55:
-        return "🟡 체크"
-    if score >= 40:
-        return "⚪ 보통"
-    return "🟠 보수적 접근"
-
-
-def pick_dividend_card_candidates(df, top_n=6):
-    ranked = df.sort_values(
-        by=["배당 매력 점수", "배당률 갭(%p)", "현재 배당률(%)"],
-        ascending=[False, False, False],
-        na_position="last",
-    ).copy()
-
-    positive_gap = ranked[ranked["배당률 갭(%p)"].fillna(-999) > 0].head(top_n)
-    if len(positive_gap) >= top_n:
-        return positive_gap.reset_index(drop=True)
-
-    used = set(positive_gap["티커"].tolist())
-    filler = ranked[~ranked["티커"].isin(used)].head(top_n - len(positive_gap))
-    return pd.concat([positive_gap, filler], ignore_index=True)
-
-
-def render_dividend_cards(df):
-    card_df = pick_dividend_card_candidates(df.dropna(subset=["배당 매력 점수"]), top_n=6)
-    if card_df.empty:
-        return
-
-    st.subheader("배당 매력도 상위 카드")
-    st.caption("현재 배당률이 과거 5년 평균보다 높은 종목을 우선 보여주고, 부족하면 점수 상위 종목으로 채웠습니다.")
-
-    for start in range(0, len(card_df), 3):
-        chunk = card_df.iloc[start:start+3]
-        cols = st.columns(len(chunk))
-        for col, (_, row) in zip(cols, chunk.iterrows()):
-            with col:
-                with st.container(border=True):
-                    st.markdown(f"#### {row['티커']}")
-                    st.caption(row["기업명"])
-                    st.write(f"**{row['배당 판단']}** · {dividend_score_badge(row['배당 매력 점수'])}")
-
-                    m1, m2 = st.columns(2)
-                    with m1:
-                        st.metric("현재 배당률", fmt_pct(row["현재 배당률(%)"]))
-                    with m2:
-                        st.metric("5년 평균 대비", fmt_pct_point(row["배당률 갭(%p)"]))
-
-                    st.write(f"**현재가:** {fmt_money(row['현재가'])}")
-                    st.write(f"**연간 배당금:** {fmt_money(row['연간 배당금(TTM,$)'])}")
-                    score_value = 0 if pd.isna(row["배당 매력 점수"]) else int(row["배당 매력 점수"])
-                    st.progress(score_value / 100)
-                    st.caption(f"배당 매력 점수 {score_value}/100 · {row['섹터']}")
-
-                    quick_label = f"{row['티커']} | {row['기업명']}"
-                    if st.button("이 종목 보기", key=f"div_card_{row['티커']}", width="stretch"):
-                        st.session_state["div_selected_label"] = quick_label
-                        st.rerun()
-
-
-
-def pick_timing_card_candidates(df, mode="pandemic", top_n=6):
-    work = df.copy()
-
-    if mode == "pandemic":
-        work = work[work["팬데믹까지 남은 폭(%p)"].notna()].copy()
-        work = work.sort_values(
-            by=["팬데믹까지 남은 폭(%p)", "현재 하락률(%)"],
-            ascending=[True, False],
-            na_position="last",
-        )
-    elif mode == "gfc":
-        work = work[work["금융위기까지 남은 폭(%p)"].notna()].copy()
-        work = work.sort_values(
-            by=["금융위기까지 남은 폭(%p)", "현재 하락률(%)"],
-            ascending=[True, False],
-            na_position="last",
-        )
-    elif mode == "drop":
-        work = work.dropna(subset=["현재 하락률(%)"]).sort_values(
-            by=["현재 하락률(%)", "팬데믹까지 남은 폭(%p)"],
-            ascending=[False, True],
-            na_position="last",
-        )
-    else:
-        return pd.DataFrame()
-
-    return work.head(top_n).reset_index(drop=True)
-
-
-
-def render_timing_cards_grid(df, mode="pandemic", top_n=6, section_key="timing"):
-    if mode == "pandemic":
-        title = "팬데믹 근접 카드"
-        caption = "현재 하락률이 팬데믹 최대 낙폭에 얼마나 가까운지 빠르게 보는 카드입니다."
-        gap_col = "팬데믹까지 남은 폭(%p)"
-        progress_col = "팬데믹 달성률(%)"
-        label_col = "팬데믹 근접도"
-        gap_title = "팬데믹까지 남은 폭"
-        progress_title = "팬데믹 달성률"
-    elif mode == "gfc":
-        title = "2008 금융위기 근접 카드"
-        caption = "2008 금융위기 하락폭 기준으로 지금 위치를 보는 카드입니다."
-        gap_col = "금융위기까지 남은 폭(%p)"
-        progress_col = "금융위기 달성률(%)"
-        label_col = "금융위기 근접도"
-        gap_title = "2008까지 남은 폭"
-        progress_title = "2008 달성률"
-    else:
-        title = "현재 낙폭 상위 카드"
-        caption = "52주 최고가 대비 많이 눌린 종목을 먼저 보는 카드입니다."
-        gap_col = "팬데믹까지 남은 폭(%p)"
-        progress_col = "팬데믹 달성률(%)"
-        label_col = "팬데믹 근접도"
-        gap_title = "팬데믹까지 남은 폭"
-        progress_title = "팬데믹 달성률"
-
-    card_df = pick_timing_card_candidates(df, mode=mode, top_n=top_n)
-    st.subheader(title)
-    st.caption(caption)
-
-    if card_df.empty:
-        st.info("카드로 보여줄 데이터가 부족합니다.")
-        return
-
-    for start in range(0, len(card_df), 3):
-        chunk = card_df.iloc[start:start+3]
-        cols = st.columns(len(chunk))
-        for col, (_, row) in zip(cols, chunk.iterrows()):
-            with col:
-                with st.container(border=True):
-                    st.markdown(f"#### {row['티커']}")
-                    st.caption(row["기업명"])
-                    st.write(f"**{row[label_col]}** · {row['하락 상태']}")
-
-                    m1, m2 = st.columns(2)
-                    with m1:
-                        st.metric("현재가", fmt_money(row["현재가"]))
-                    with m2:
-                        st.metric("현재 하락률", fmt_pct(row["현재 하락률(%)"]))
-
-                    st.write(f"**{gap_title}:** {fmt_pct_point(row[gap_col])}")
-                    progress_value = row[progress_col]
-                    if progress_value is not None and not pd.isna(progress_value):
-                        progress_float = max(0.0, min(float(progress_value), 100.0))
-                        st.progress(progress_float / 100)
-                        st.caption(f"{progress_title} {progress_float:.1f}%")
-                    else:
-                        st.caption(f"{progress_title} 데이터 없음")
-
-                    st.write(
-                        f"**30/40/50% 가격:** {fmt_money(row['30% 하락 가격'])} / "
-                        f"{fmt_money(row['40% 하락 가격'])} / {fmt_money(row['50% 하락 가격'])}"
-                    )
-
-                    quick_label = f"{row['티커']} | {row['기업명']}"
-                    if st.button("메인 페이지에서 보기", key=f"{section_key}_{mode}_{row['티커']}", width="stretch"):
-                        st.session_state["timing_selected_label"] = quick_label
-                        st.toast(f"{row['티커']} 선택값을 저장했어요. 매수 타이밍에서 바로 이어서 볼 수 있습니다.")
-
-
-# -----------------------------------
-# Fear & Greed / FX
-# -----------------------------------
 def period_history(series):
     """Anchor at the last quote, using calendar offsets and the prior available observation."""
     series = pd.to_numeric(series, errors="coerce").dropna().sort_index()
@@ -1064,141 +647,25 @@ def load_usdkrw():
 # -----------------------------------
 # 데이터 로드
 # -----------------------------------
-@st.cache_data(ttl=1800)
-def load_market_data(watchlist):
-    ticker_list = [ticker for _, ticker in watchlist]
-    name_map = {ticker: name for name, ticker in watchlist}
-    base_rank_map = {ticker: idx + 1 for idx, (_, ticker) in enumerate(watchlist)}
-
-    hist_1y = yf.download(
-        tickers=ticker_list,
-        period="1y",
-        interval="1d",
-        auto_adjust=False,
-        progress=False,
-        threads=True,
-    )
-
-    hist_covid = yf.download(
-        tickers=ticker_list,
-        start=COVID_START,
-        end=COVID_END,
-        interval="1d",
-        auto_adjust=False,
-        progress=False,
-        threads=True,
-    )
-
-    hist_gfc = yf.download(
-        tickers=ticker_list,
-        start=GFC_START,
-        end=GFC_END,
-        interval="1d",
-        auto_adjust=False,
-        progress=False,
-        threads=True,
-    )
-
-    rows = []
-
-    for ticker in ticker_list:
-        company_name = name_map[ticker]
-
-        try:
-            close_1y = get_hist_series(hist_1y, "Close", ticker).dropna()
-            high_1y = get_hist_series(hist_1y, "High", ticker).dropna()
-
-            current_price = safe_round(close_1y.iloc[-1]) if not close_1y.empty else None
-            fifty_two_week_high = safe_round(high_1y.max()) if not high_1y.empty else None
-            current_drop_pct = calc_drop_pct(current_price, fifty_two_week_high)
-
-            pandemic_drop = calc_crisis_drop(hist_covid, ticker)
-            pandemic_gap = calc_gap(current_drop_pct, pandemic_drop)
-            pandemic_reach = calc_progress(current_drop_pct, pandemic_drop)
-
-            gfc_drop = calc_crisis_drop(hist_gfc, ticker)
-            gfc_gap = calc_gap(current_drop_pct, gfc_drop)
-            gfc_reach = calc_progress(current_drop_pct, gfc_drop)
-
-
-            rows.append(
-                {
-                    "기업명": company_name,
-                    "티커": ticker,
-                    "기본순서": base_rank_map[ticker],
-                    "현재가": current_price,
-                    "52주 최고가": fifty_two_week_high,
-                    "현재 하락률(%)": current_drop_pct,
-                    "하락 상태": drop_band(current_drop_pct),
-                    "팬데믹 하락 기준(%)": pandemic_drop,
-                    "팬데믹 달성률(%)": pandemic_reach,
-                    "팬데믹까지 남은 폭(%p)": pandemic_gap,
-                    "팬데믹 근접도": proximity_label(pandemic_gap),
-                    "금융위기 하락 기준(%)": gfc_drop,
-                    "금융위기 달성률(%)": gfc_reach,
-                    "금융위기까지 남은 폭(%p)": gfc_gap,
-                    "금융위기 근접도": proximity_label(gfc_gap),
-                    "30% 하락 가격": safe_round(fifty_two_week_high * 0.70) if fifty_two_week_high else None,
-                    "35% 하락 가격": safe_round(fifty_two_week_high * 0.65) if fifty_two_week_high else None,
-                    "40% 하락 가격": safe_round(fifty_two_week_high * 0.60) if fifty_two_week_high else None,
-                    "45% 하락 가격": safe_round(fifty_two_week_high * 0.55) if fifty_two_week_high else None,
-                    "50% 하락 가격": safe_round(fifty_two_week_high * 0.50) if fifty_two_week_high else None,
-                }
-            )
-        except Exception as e:
-            rows.append(
-                {
-                    "기업명": company_name,
-                    "티커": ticker,
-                    "기본순서": base_rank_map[ticker],
-                    "현재가": None,
-                    "52주 최고가": None,
-                    "현재 하락률(%)": None,
-                    "하락 상태": "에러",
-                    "팬데믹 하락 기준(%)": None,
-                    "팬데믹 달성률(%)": None,
-                    "팬데믹까지 남은 폭(%p)": None,
-                    "팬데믹 근접도": "에러",
-                    "금융위기 하락 기준(%)": None,
-                    "금융위기 달성률(%)": None,
-                    "금융위기까지 남은 폭(%p)": None,
-                    "금융위기 근접도": "에러",
-                    "30% 하락 가격": None,
-                    "35% 하락 가격": None,
-                    "40% 하락 가격": None,
-                    "45% 하락 가격": None,
-                    "50% 하락 가격": None,
-                    "에러": str(e),
-                }
-            )
-
-    return pd.DataFrame(rows)
-
-
 @st.cache_data(ttl=3600)
 def load_dividend_data(dividend_list):
     yf_tickers = [item["yf_ticker"] for item in dividend_list]
     display_map = {item["yf_ticker"]: item["ticker"] for item in dividend_list}
     meta_map = {item["ticker"]: item for item in dividend_list}
 
-    daily_hist = yf.download(
+    def download_or_empty(**kwargs):
+        try:
+            return yf.download(**kwargs)
+        except Exception:
+            return pd.DataFrame()
+    daily_hist = download_or_empty(
         tickers=yf_tickers,
-        period="10d",
+        period="6y",
         interval="1d",
         auto_adjust=False,
         progress=False,
-        actions=False,
-        threads=True,
-    )
-
-    monthly_hist = yf.download(
-        tickers=yf_tickers,
-        period="6y",
-        interval="1mo",
-        auto_adjust=False,
-        progress=False,
         actions=True,
-        threads=True,
+        threads=4,timeout=8,
     )
 
     rows = []
@@ -1211,21 +678,26 @@ def load_dividend_data(dividend_list):
 
         try:
             close_daily = get_hist_series(daily_hist, "Close", yf_ticker).dropna()
-            close_monthly = get_hist_series(monthly_hist, "Close", yf_ticker).dropna()
-            dividends_monthly = get_hist_series(monthly_hist, "Dividends", yf_ticker).fillna(0).sort_index()
+            if close_daily.empty:
+                raise ValueError("일별 종가 없음")
+            close_daily=close_daily.sort_index()
+            month=close_daily.index.to_period("M")
+            close_monthly=close_daily.groupby(month).tail(1)
+            close_monthly=close_monthly[close_monthly.index.to_period("M")<month[-1]]
+            dividends_daily=get_hist_series(daily_hist, "Dividends", yf_ticker).fillna(0).sort_index()
 
             current_price = safe_round(close_daily.iloc[-1], 2) if not close_daily.empty else None
-            annual_dividend = safe_round(calc_ttm_dividend(dividends_monthly, as_of_date=close_daily.index[-1] if not close_daily.empty else None), 4)
+            annual_dividend = safe_round(calc_ttm_dividend(dividends_daily, as_of_date=close_daily.index[-1] if not close_daily.empty else None), 4)
             current_yield = None
             if current_price not in (None, 0) and annual_dividend not in (None, 0):
                 current_yield = safe_round(annual_dividend / current_price * 100, 2)
 
-            ttm_yield_series = build_ttm_yield_series(close_monthly, dividends_monthly, years=5)
-            avg_5y_yield = safe_round(ttm_yield_series.mean(), 2) if not ttm_yield_series.empty else None
+            ttm_yield_series = build_ttm_yield_series(close_monthly, dividends_daily, years=5)
+            avg_5y_yield = safe_round(ttm_yield_series.mean(), 2) if len(ttm_yield_series)>=57 else None
             yield_gap = safe_round(current_yield - avg_5y_yield, 2) if current_yield is not None and avg_5y_yield is not None else None
-            payout_frequency = infer_payout_frequency(dividends_monthly)
+            payout_frequency = infer_payout_frequency(dividends_daily)
 
-            last_divs = dividends_monthly[dividends_monthly > 0]
+            last_divs = dividends_daily[dividends_daily > 0]
             last_dividend_date = last_divs.index.max().strftime("%Y-%m-%d") if not last_divs.empty else "-"
 
             rows.append(
@@ -1250,7 +722,7 @@ def load_dividend_data(dividend_list):
                     "TTM 배당률(%)": ttm_yield_series,
                 }
             )
-            yearly_table_map[ticker] = build_yearly_dividend_table(close_monthly, dividends_monthly, years=5)
+            yearly_table_map[ticker] = build_yearly_dividend_table(close_monthly, dividends_daily, years=5)
         except Exception:
             rows.append(
                 {
@@ -1279,482 +751,27 @@ def load_dividend_data(dividend_list):
 # -----------------------------------
 # 1번 프로젝트 화면
 # -----------------------------------
-def render_timing_page():
-    st.title("매수 타이밍")
-    companies = top_companies()
-    st.caption("현재 하락률을 코로나19와 금융위기 당시의 최대 낙폭과 비교합니다.")
-
-    with st.sidebar:
-        st.header("낙폭 필터")
-        show_only_near = st.checkbox("팬데믹 근접 종목만 보기", value=False, key="timing_show_only_near")
-        sort_key = st.selectbox(
-            "정렬 기준",
-            [
-                "선정 순위",
-                "팬데믹까지 남은 폭(가까운 순)",
-                "2008 금융위기까지 남은 폭(가까운 순)",
-                "현재 하락률(큰 순)",
-                "기업명 가나다순",
-                "현재가(낮은 순)",
-            ],
-            index=0,
-            key="timing_sort_key",
-        )
-        st.divider()
-        if st.button("시세 다시 조회", key="timing_clear_cache"):
-            load_market_data.clear()
-            st.rerun()
-
-    fg = load_fear_and_greed()
-    fx = load_usdkrw()
-    df = load_market_data(companies)
-
-    if df.empty:
-        st.error("데이터를 불러오지 못했습니다.")
-        st.stop()
-
-    work_df = df.copy()
-
-    if show_only_near:
-        work_df = work_df[work_df["팬데믹 근접도"].isin(["🔴 도달/초과", "🟠 매우 근접", "🟡 근접"])]
-
-    work_df = sort_work_df(work_df, sort_key)
-    work_df.insert(0, "순위", work_df["기본순서"])
-
-    avg_drop = safe_round(work_df["현재 하락률(%)"].dropna().mean(), 1)
-    near_count = int(work_df["팬데믹 근접도"].isin(["🔴 도달/초과", "🟠 매우 근접", "🟡 근접"]).sum())
-    gfc_data_count = int(work_df["금융위기 하락 기준(%)"].notna().sum())
-
-    c1, c2, c3, c4, c5, c6 = st.columns(6)
-
-    with c1:
-        fg_value_text = f"{fg['value']:.1f}" if fg["value"] is not None else "-"
-        st.metric("Fear & Greed", fg_value_text)
-        st.caption(fg["label"])
-
-    with c2:
-        fx_value_text = f"₩{fx['value']:,.2f}" if fx["value"] is not None else "-"
-        fx_delta = f"{fx['delta']:+.2f}" if fx["delta"] is not None else None
-        st.metric("원/달러 환율", fx_value_text, fx_delta)
-        st.caption("USD/KRW")
-
-    with c3:
-        st.metric("조회 종목 수", len(work_df))
-
-    with c4:
-        st.metric("평균 하락률", f"{avg_drop}%" if avg_drop is not None else "-")
-
-    with c5:
-        st.metric("팬데믹 근접 종목 수", near_count)
-
-    with c6:
-        st.metric("2008 데이터 보유 종목 수", gfc_data_count)
-
-    st.caption(f"Fear & Greed 업데이트: {fg['updated']}")
-    st.caption(f"환율 업데이트: {fx['updated']}")
-    st.caption(f"마지막 새로고침: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-
-    if fg.get("package_missing"):
-        st.info("Fear & Greed를 표시하려면 이 앱이 실행되는 환경에 fear-and-greed 패키지를 설치해야 합니다.\n\n설치 명령: pip install fear-and-greed")
-
-    if fg.get("error") and not fg.get("package_missing"):
-        st.caption(f"Fear & Greed 로드 오류: {fg['error']}")
-
-    if work_df.empty:
-        st.warning("조건에 맞는 종목이 없습니다.")
-        st.stop()
-
-    ticker_options = [f"{row['티커']} | {row['기업명']}" for _, row in work_df.iterrows()]
-    if "timing_selected_label" not in st.session_state or st.session_state["timing_selected_label"] not in ticker_options:
-        st.session_state["timing_selected_label"] = ticker_options[0]
-    selected_label = st.selectbox("종목 선택", ticker_options, key="timing_selected_label")
-    selected_ticker = selected_label.split(" | ")[0]
-    selected = work_df[work_df["티커"] == selected_ticker].iloc[0]
-    selected_links = build_external_links(selected_ticker)
-
-    tab1, tab2, tab3 = st.tabs(["📊 팬데믹 기준", "🏦 2008 금융위기", "🎯 목표가 링크"])
-
-    with tab1:
-        st.subheader("종목 테이블")
-
-        table_columns = [
-            "순위",
-            "기업명",
-            "티커",
-            "현재가",
-            "52주 최고가",
-            "현재 하락률(%)",
-            "하락 상태",
-            "팬데믹 하락 기준(%)",
-            "팬데믹 달성률(%)",
-            "팬데믹까지 남은 폭(%p)",
-            "팬데믹 근접도",
-            "30% 하락 가격",
-            "35% 하락 가격",
-            "40% 하락 가격",
-            "45% 하락 가격",
-            "50% 하락 가격",
-        ]
-
-        st.dataframe(
-            work_df[table_columns],
-            width="stretch",
-            hide_index=True,
-            column_config={
-                "순위": st.column_config.NumberColumn("선정 순위", format="%d"),
-                "현재가": st.column_config.NumberColumn("현재가", format="$%.2f"),
-                "52주 최고가": st.column_config.NumberColumn("52주 최고가", format="$%.2f"),
-                "현재 하락률(%)": st.column_config.ProgressColumn(
-                    "현재 하락률",
-                    help="52주 최고가 대비 현재 하락률",
-                    min_value=0,
-                    max_value=80,
-                    format="%.1f%%",
-                ),
-                "팬데믹 하락 기준(%)": st.column_config.NumberColumn("팬데믹 기준", format="%.1f%%"),
-                "팬데믹 달성률(%)": st.column_config.ProgressColumn(
-                    "팬데믹 달성률",
-                    help="현재 하락률이 팬데믹 하락폭의 몇 % 수준까지 왔는지",
-                    min_value=0,
-                    max_value=100,
-                    format="%.1f%%",
-                ),
-                "팬데믹까지 남은 폭(%p)": st.column_config.NumberColumn("팬데믹까지 남은 폭", format="%.1f"),
-                "30% 하락 가격": st.column_config.NumberColumn("30%", format="$%.2f"),
-                "35% 하락 가격": st.column_config.NumberColumn("35%", format="$%.2f"),
-                "40% 하락 가격": st.column_config.NumberColumn("40%", format="$%.2f"),
-                "45% 하락 가격": st.column_config.NumberColumn("45%", format="$%.2f"),
-                "50% 하락 가격": st.column_config.NumberColumn("50%", format="$%.2f"),
-            },
-        )
-
-        st.divider()
-        left, right = st.columns([1, 1])
-
-        with left:
-            st.subheader(f"{selected['기업명']} 상세")
-            st.write(f"**선정 순위:** {selected['순위']}")
-            st.write(f"**티커:** {selected['티커']}")
-            st.write(f"**현재가:** {fmt_money(selected['현재가'])}")
-            st.write(f"**52주 최고가:** {fmt_money(selected['52주 최고가'])}")
-            st.write(f"**현재 하락률:** {fmt_pct(selected['현재 하락률(%)'])}")
-            st.write(f"**하락 상태:** {selected['하락 상태']}")
-            st.write(f"**팬데믹 하락 기준:** {fmt_pct(selected['팬데믹 하락 기준(%)'])}")
-            st.write(f"**팬데믹 달성률:** {fmt_pct(selected['팬데믹 달성률(%)'])}")
-            st.write(f"**팬데믹까지 남은 폭:** {fmt_pct_point(selected['팬데믹까지 남은 폭(%p)'])}")
-            st.write(f"**팬데믹 근접도:** {selected['팬데믹 근접도']}")
-
-            st.markdown("**목표가 바로가기**")
-            st.markdown(f"- [TipRanks Forecast]({selected_links['TipRanks']})")
-            st.markdown(f"- [Stock Analysis Forecast]({selected_links['Stock Analysis Forecast']})")
-
-        with right:
-            st.subheader("가격 구간")
-            price_df = pd.DataFrame(
-                {
-                    "구간": ["30%", "35%", "40%", "45%", "50%"],
-                    "가격": [
-                        fmt_money(selected["30% 하락 가격"]),
-                        fmt_money(selected["35% 하락 가격"]),
-                        fmt_money(selected["40% 하락 가격"]),
-                        fmt_money(selected["45% 하락 가격"]),
-                        fmt_money(selected["50% 하락 가격"]),
-                    ],
-                }
-            )
-            st.dataframe(price_df, width="stretch", hide_index=True)
-
-    with tab2:
-        st.subheader("2008 금융위기 기준 테이블")
-        st.caption("2008 이전에 상장되지 않은 종목은 데이터가 비어 있을 수 있음")
-
-        gfc_columns = [
-            "순위",
-            "기업명",
-            "티커",
-            "현재가",
-            "현재 하락률(%)",
-            "금융위기 하락 기준(%)",
-            "금융위기 달성률(%)",
-            "금융위기까지 남은 폭(%p)",
-            "금융위기 근접도",
-        ]
-
-        st.dataframe(
-            work_df[gfc_columns],
-            width="stretch",
-            hide_index=True,
-            column_config={
-                "순위": st.column_config.NumberColumn("선정 순위", format="%d"),
-                "현재가": st.column_config.NumberColumn("현재가", format="$%.2f"),
-                "현재 하락률(%)": st.column_config.ProgressColumn(
-                    "현재 하락률",
-                    min_value=0,
-                    max_value=80,
-                    format="%.1f%%",
-                ),
-                "금융위기 하락 기준(%)": st.column_config.NumberColumn("2008 기준", format="%.1f%%"),
-                "금융위기 달성률(%)": st.column_config.ProgressColumn(
-                    "2008 달성률",
-                    help="현재 하락률이 금융위기 하락폭의 몇 % 수준까지 왔는지",
-                    min_value=0,
-                    max_value=100,
-                    format="%.1f%%",
-                ),
-                "금융위기까지 남은 폭(%p)": st.column_config.NumberColumn("2008까지 남은 폭", format="%.1f"),
-            },
-        )
-
-        st.divider()
-        left, right = st.columns([1, 1])
-
-        with left:
-            st.subheader(f"{selected['기업명']} | 2008 금융위기 비교")
-            st.write(f"**현재 하락률:** {fmt_pct(selected['현재 하락률(%)'])}")
-            st.write(f"**2008 금융위기 하락 기준:** {fmt_pct(selected['금융위기 하락 기준(%)'])}")
-            st.write(f"**2008 금융위기 달성률:** {fmt_pct(selected['금융위기 달성률(%)'])}")
-            st.write(f"**2008 금융위기까지 남은 폭:** {fmt_pct_point(selected['금융위기까지 남은 폭(%p)'])}")
-            st.write(f"**2008 금융위기 근접도:** {selected['금융위기 근접도']}")
-
-        with right:
-            compare_df = pd.DataFrame(
-                {
-                    "구분": ["현재 하락률", "팬데믹 기준", "2008 금융위기 기준"],
-                    "값": [
-                        fmt_pct(selected['현재 하락률(%)']),
-                        fmt_pct(selected['팬데믹 하락 기준(%)']),
-                        fmt_pct(selected['금융위기 하락 기준(%)']),
-                    ],
-                }
-            )
-            st.dataframe(compare_df, width="stretch", hide_index=True)
-
-    with tab3:
-        st.subheader(f"{selected['기업명']} 목표가 링크")
-        c1, c2 = st.columns(2)
-
-        with c1:
-            st.markdown(f"[TipRanks Forecast]({selected_links['TipRanks']})")
-        with c2:
-            st.markdown(f"[Stock Analysis Forecast]({selected_links['Stock Analysis Forecast']})")
-
-        st.divider()
-        st.subheader("전체 종목 목표가 링크")
-
-        links_rows = []
-        for _, row in work_df.iterrows():
-            links = build_external_links(row["티커"])
-            links_rows.append(
-                {
-                    "기업명": row["기업명"],
-                    "티커": row["티커"],
-                    "TipRanks": links["TipRanks"],
-                    "Stock Analysis Forecast": links["Stock Analysis Forecast"],
-                }
-            )
-
-        links_df = pd.DataFrame(links_rows)
-
-        st.dataframe(
-            links_df,
-            width="stretch",
-            hide_index=True,
-            column_config={
-                "TipRanks": st.column_config.LinkColumn("TipRanks", display_text="열기"),
-                "Stock Analysis Forecast": st.column_config.LinkColumn("Stock Analysis Forecast", display_text="열기"),
-            },
-        )
-
-
-# -----------------------------------
-# 1-1 프로젝트 화면
-# -----------------------------------
-def render_timing_cards_page():
-    st.title("종목 카드")
-    companies = top_companies()
-    st.caption("위기별 낙폭과 현재 하락률을 비교합니다.")
-    st.caption("카드에서 종목을 찍어두면 매수 타이밍 화면의 종목 선택값으로 이어집니다.")
-
-    with st.sidebar:
-        st.header("카드 설정")
-        card_count = st.selectbox("섹션당 카드 수", [3, 6, 9], index=1, key="timing_card_count")
-        show_gfc_cards = st.checkbox("2008 금융위기 카드 보기", value=True, key="timing_show_gfc_cards")
-        st.caption("메인 표 대신 카드로 후보를 먼저 거르는 용도에 맞췄습니다.")
-        st.divider()
-        if st.button("시세 다시 조회", key="timing_card_clear_cache"):
-            load_market_data.clear()
-            st.rerun()
-
-    df = load_market_data(companies)
-
-    if df.empty:
-        st.error("데이터를 불러오지 못했습니다.")
-        st.stop()
-
-    near_count = int(df["팬데믹 근접도"].isin(["🔴 도달/초과", "🟠 매우 근접", "🟡 근접"]).sum())
-    gfc_count = int(df["금융위기 근접도"].isin(["🔴 도달/초과", "🟠 매우 근접", "🟡 근접"]).sum())
-    avg_drop = safe_round(df["현재 하락률(%)"].dropna().mean(), 1)
-    max_drop = safe_round(df["현재 하락률(%)"].dropna().max(), 1)
-
-    c1, c2, c3, c4 = st.columns(4)
-    with c1:
-        st.metric("전체 종목 수", len(df))
-    with c2:
-        st.metric("팬데믹 근접 종목", near_count)
-    with c3:
-        st.metric("평균 하락률", f"{avg_drop}%" if avg_drop is not None else "-")
-    with c4:
-        st.metric("최대 하락률", f"{max_drop}%" if max_drop is not None else "-")
-
-    tabs = ["📉 팬데믹 근접", "🔻 현재 낙폭 상위"]
-    if show_gfc_cards:
-        tabs.append("🏦 2008 금융위기 근접")
-
-    tab_objects = st.tabs(tabs)
-    with tab_objects[0]:
-        render_timing_cards_grid(df, mode="pandemic", top_n=card_count, section_key="timing_cards")
-
-    with tab_objects[1]:
-        render_timing_cards_grid(df, mode="drop", top_n=card_count, section_key="timing_cards")
-
-    if show_gfc_cards:
-        with tab_objects[2]:
-            st.caption(f"2008 기준 비교 가능한 종목 중 근접도가 높은 {gfc_count}개를 먼저 살펴보면 됩니다.")
-            render_timing_cards_grid(df, mode="gfc", top_n=card_count, section_key="timing_cards")
-
-
-# -----------------------------------
-# 2번 프로젝트 화면
-# -----------------------------------
-def render_dividend_page():
-    st.title("배당 분석")
-    st.caption("배당귀족주(Dividend Aristocrats) 중심으로 현재 배당률, 5년 평균 배당률, 세후 실수령 배당금 계산을 같이 보도록 만들었습니다.")
-    st.caption("5년 평균 배당률은 yfinance 배당 이벤트와 월말 종가를 이용해 서버에서 직접 계산한 TTM 배당률 평균입니다.")
-
-    with st.sidebar:
-        st.header("배당 필터")
-        min_years = st.slider("최소 연속 배당성장 연수", 25, 65, 25, 1, key="div_min_years")
-        selected_sectors = st.multiselect(
-            "섹터 필터",
-            sorted({item["sector"] for item in DIVIDEND_ARISTOCRATS}),
-            default=[],
-            key="div_selected_sectors",
-        )
-        sort_key = st.selectbox(
-            "정렬 기준",
-            [
-                "배당 매력도 높은 순",
-                "현재 배당률 높은 순",
-                "5년 평균 대비 상단 갭 큰 순",
-                "연속 배당성장 연수 높은 순",
-                "연간 배당금 높은 순",
-                "현재가 낮은 순",
-                "기업명 가나다순",
-            ],
-            index=0,
-            key="div_sort_key",
-        )
-        st.caption("복잡한 필터는 줄이고, 배당 매력도 중심으로 빠르게 보게 했습니다.")
-        st.divider()
-        if st.button("시세 다시 조회", key="div_clear_cache"):
-            load_dividend_data.clear()
-            st.rerun()
-
-    fx = load_usdkrw()
-    div_df, yield_history_map, yearly_table_map, meta_map, _ = load_dividend_data(DIVIDEND_ARISTOCRATS)
-
-    scored_df = enrich_dividend_scores(div_df)
-    work_df = scored_df.copy()
-    work_df = work_df[work_df["연속 배당성장 연수"] >= min_years]
-    if selected_sectors:
-        work_df = work_df[work_df["섹터"].isin(selected_sectors)]
-
-    work_df = sort_dividend_df(work_df, sort_key).reset_index(drop=True)
-    work_df.insert(0, "보기순서", range(1, len(work_df) + 1))
-
-    if work_df.empty:
-        st.warning("현재 필터 조건에 맞는 종목이 없습니다.")
-        st.stop()
-
-    avg_current_yield = safe_round(work_df["현재 배당률(%)"].dropna().mean(), 2)
-    avg_5y_yield = safe_round(work_df["5년 평균 배당률(%)"].dropna().mean(), 2)
-    above_avg_count = int((work_df["배당률 갭(%p)"].fillna(-999) > 0).sum())
-    avg_score = safe_round(work_df["배당 매력 점수"].dropna().mean(), 0)
-    valid_count = int(work_df["현재 배당률(%)"].notna().sum())
-
-    c1, c2, c3, c4, c5 = st.columns(5)
-    with c1:
-        st.metric("조회 종목 수", len(work_df))
-    with c2:
-        st.metric("평균 현재 배당률", fmt_pct(avg_current_yield))
-    with c3:
-        st.metric("5년 평균 상회 종목 수", above_avg_count)
-    with c4:
-        st.metric("평균 배당 매력 점수", f"{int(avg_score)}/100" if avg_score is not None else "-")
-    with c5:
-        fx_value_text = f"₩{fx['value']:,.2f}" if fx["value"] is not None else "-"
-        fx_delta = f"{fx['delta']:+.2f}" if fx["delta"] is not None else None
-        st.metric("원/달러 환율", fx_value_text, fx_delta)
-
-    st.caption(f"환율 업데이트: {fx['updated']}")
-    missing = work_df.loc[work_df["현재 배당률(%)"].isna(), "티커"].tolist()
-    if missing:
-        st.caption("현재 배당률 미확인 · " + ", ".join(missing))
-    st.caption(f"유효 배당 데이터 보유 종목 수: {valid_count} · 평균 5년 배당률: {fmt_pct(avg_5y_yield)}")
-
-    render_dividend_cards(work_df)
-    st.divider()
-
-    table_columns = [
-        "보기순서",
-        "기업명",
-        "티커",
-        "섹터",
-        "연속 배당성장 연수",
-        "현재가",
-        "연간 배당금(TTM,$)",
-        "현재 배당률(%)",
-        "5년 평균 배당률(%)",
-        "배당률 갭(%p)",
-        "배당 매력 점수",
-        "배당 판단",
-        "배당 주기",
-        "최근 배당월",
-    ]
-
-    st.subheader("배당귀족주 테이블")
-    st.dataframe(
-        work_df[table_columns],
-        width="stretch",
-        hide_index=True,
-        column_config={
-            "보기순서": st.column_config.NumberColumn("순위", format="%d"),
-            "현재가": st.column_config.NumberColumn("현재가", format="$%.2f"),
-            "연간 배당금(TTM,$)": st.column_config.NumberColumn("연간 배당금(TTM)", format="$%.4f"),
-            "현재 배당률(%)": st.column_config.ProgressColumn(
-                "현재 배당률",
-                min_value=0,
-                max_value=10,
-                format="%.2f%%",
-            ),
-            "5년 평균 배당률(%)": st.column_config.NumberColumn("5년 평균 배당률", format="%.2f%%"),
-            "배당률 갭(%p)": st.column_config.NumberColumn("현재-5년평균", format="%.2f"),
-            "배당 매력 점수": st.column_config.ProgressColumn(
-                "배당 매력 점수",
-                min_value=0,
-                max_value=100,
-                format="%d점",
-            ),
-        },
-    )
-
-    ticker_options = [f"{row['티커']} | {row['기업명']}" for _, row in work_df.iterrows()]
-    if "div_selected_label" not in st.session_state or st.session_state["div_selected_label"] not in ticker_options:
-        st.session_state["div_selected_label"] = ticker_options[0]
-
-    selected_label = st.selectbox("배당 상세 종목 선택", ticker_options, key="div_selected_label")
-    selected_ticker = selected_label.split(" | ")[0]
-    selected = work_df[work_df["티커"] == selected_ticker].iloc[0]
+def dividend_detail510():
+    st.page_link(DIV_PAGE,label="배당 분석 목록",icon=":material/arrow_back:")
+    selected_ticker=st.query_params.get("ticker","")
+    if selected_ticker not in {i["ticker"] for i in DIVIDEND_ARISTOCRATS}:
+        st.info("목록에서 기업을 선택하세요.")
+        return
+    df,yield_history_map,yearly_table_map,meta_map,_=load_dividend_data(DIVIDEND_ARISTOCRATS)
+    selected=enrich_dividend_scores(df).set_index("티커",drop=False).loc[selected_ticker]
+    fx=load_usdkrw()
+    heading510("DIVIDEND DETAIL",escape(KOREAN_NAMES.get(selected_ticker,selected["기업명"]))+" · "+escape(selected_ticker),"배당 내역과 실수령액을 확인하세요.")
+    amount=st.session_state.get("budget510",1000)
+    y=number56(selected["현재 배당률(%)"])
+    if y is not None:
+        st.markdown(f"**{amount:,}만원 투자 시 세전 연 {amount*y*100:,.0f}원** · 월평균 {amount*y*100/12:,.0f}원")
+        st.caption("최근 12개월 배당이 유지된다고 가정한 단순 환산입니다. 실제 월별 지급액은 달라질 수 있습니다.")
+    else:
+        st.info("최근 배당률을 확인할 수 없어요. 자료가 없는 항목은 비워 둡니다.")
+    available=set(universe510()[2])|set(SEED_CODES)
+    if selected_ticker in available|{"PEP","NKE","LULU","JPM","GOOGL","MCD"}:
+        if st.button("이 기업의 실적과 매력도 보기",icon=":material/analytics:"):
+            st.switch_page(COMPANY_PAGE,query_params={"ticker":selected_ticker,"via":"div"})
     selected_meta = meta_map[selected_ticker]
     selected_links = build_dividend_links(selected_ticker, selected_meta["yf_ticker"], selected_meta["name"])
 
@@ -1775,7 +792,7 @@ def render_dividend_page():
             st.write(f"**배당 매력 점수:** {int(selected['배당 매력 점수']) if not pd.isna(selected['배당 매력 점수']) else '-'} / 100")
             st.write(f"**배당 판단:** {selected['배당 판단']}")
             st.write(f"**배당 주기:** {selected['배당 주기']}")
-            st.write(f"**최근 배당월:** {selected['최근 배당월']}")
+            st.write(f"**최근 배당락일:** {selected['최근 배당월']}")
 
             gap_value = selected["배당률 갭(%p)"]
             if gap_value is not None and not pd.isna(gap_value):
@@ -1838,7 +855,7 @@ def render_dividend_page():
                     min_value=0.01,
                     value=float(selected["현재가"]) if pd.notna(selected["현재가"]) and selected["현재가"] > 0 else 100.0,
                     step=0.5,
-                    key="div_calc_purchase_price",
+                    key="div_calc_purchase_price_"+selected_ticker,
                 )
             with calc_col3:
                 current_fx = fx["value"] if fx["value"] is not None else 1400.0
@@ -2183,7 +1200,7 @@ def market_home():
     dates = {data[sym]["day"] for sym,_,_ in indices if sym in data}
     alert = '<div class="sub" style="margin-bottom:10px">지수별 기준일이 다릅니다. 카드 상단의 날짜를 확인하세요.</div>' if len(dates)>1 else ""
     st.html(f"""<div class="vfive">
-    <div class="head"><div><div class="kicker">US MARKETS　/　V5.8</div>
+    <div class="head"><div><div class="kicker">US MARKETS　/　V5.12</div>
     <div class="title">미국 시장 한눈에</div></div>
     <div class="sub">최근 최대 60거래일 추이<span class="long-note"> · 상단은 전일 대비 · 하단은 해당 시점부터의 변동</span><span class="short-note"> · 등락은 전일 대비</span></div></div>
     {alert}<div class="grid indices">{index_cards}</div>
@@ -2197,7 +1214,7 @@ def market_home():
         st.rerun()
 
 
-# V5.8 — 선택 기업의 주당순이익과 실적을 보여준다.
+# V5.12 — 선택 기업의 주당순이익과 실적을 보여준다.
 import math
 
 FUND_STYLE = """
@@ -2348,12 +1365,6 @@ def company56(symbol):
     profit=get_statement56(ticker,"income_stmt")
     flows=get_statement56(ticker,"cashflow")
     sheet=get_statement56(ticker,"balance_sheet")
-    try:
-        info=ticker.info or {}
-    except Exception:
-        info={}
-    bank = symbol in BANK_CODES or str(info.get("industry","")).startswith("Banks")
-    financial = bank or symbol=="BRK-B" or str(info.get("industry","")).startswith("Insurance")
     series=annual56(profit,flows,sheet)
     static=False
     if symbol=="AAPL" and not series:
@@ -2361,18 +1372,16 @@ def company56(symbol):
         series=[dict(year=y,month=9,revenue=r*1e6,operating=o*1e6,net=n*1e6,
                      margin=percent56(o,r),fcf=(cash-cap)*1e6)
                 for y,r,o,n,cash,cap in APPLE_REPORTS]
-    stamp=number56(info.get("regularMarketTime"))
-    try:
-        stamp=pd.to_datetime(stamp,unit="s",utc=True).tz_convert("America/New_York").strftime("%Y-%m-%d") if stamp else ""
-    except Exception:
-        stamp=""
-    pe=number56(info.get("trailingPE"))
-    eps=number56(info.get("trailingEps"))
-    if (eps is not None and eps<=0) or (pe is not None and pe<=0):
-        pe=None
-    return dict(ticker=symbol,annual=series,price=number56(info.get("currentPrice") or info.get("regularMarketPrice")),
-                eps=eps,pe=pe,pbr=number56(info.get("priceToBook")),when=stamp,bank=bank,
-                financial=financial,static=static,currency=info.get("financialCurrency") or "USD")
+    return series,static
+
+
+def company59(symbol):
+    quote=quote59(symbol)
+    series,static=company56(symbol)
+    industry=quote["industry"]
+    bank=symbol in BANK_CODES or industry.startswith("Banks")
+    financial=bank or symbol=="BRK-B" or industry.startswith("Insurance")
+    return dict(**quote,ticker=symbol,annual=series,static=static,bank=bank,financial=financial,currency="USD")
 
 
 def show56(value,kind):
@@ -2436,7 +1445,7 @@ def bars56(rows,key,kind):
     return '<div class="mini">'+"".join(out)+'</div>'
 
 
-def primary56(data):
+def primary56(data,previous=None):
     annual=data["annual"]
     head=f'<div class="head">{escape(data["ticker"])} · 최근 시세</div>'
     note="미국 기준 "+data["when"] if data["when"] else "시세 기준일 미확인"
@@ -2445,10 +1454,29 @@ def primary56(data):
     cells=[("주가","price","usd"),("EPS · 최근 12개월","eps","usd"),("PER · 최근 12개월","pe","multiple"),("PBR","pbr","multiple")]
     quote=''.join(f'<div><small>{name}</small><b>{show56(data[key],unit)}</b></div>' for name,key,unit in cells)
     st.html(f'<div class="f56"><div class="band" style="margin-bottom:9px">{head}<div class="sub">{note}</div></div><div class="quote">{quote}</div></div>')
+    if data["flags"]:
+        notes=[x for x in data["flags"] if x not in ("저장 EPS","저장 주당순자산","저장 추정치")]
+        st.caption(" · ".join(notes))
     panel=st.empty()
     report, status=load_eps57(data["ticker"])
-    forecast=forecast58(data["ticker"]) if report and report[3]<2027 else None
+    forecast=data["forecast"] if report and report[3]<2027 else None
+    cache=board_cache510()
+    with cache["lock"]:
+        if report:
+            cache["reports"][data["ticker"]]=report
+        if data["when"] and data["when"]>=cache["quotes"].get(data["ticker"],{}).get("when",""):
+            cache["quotes"][data["ticker"]]=data
+    if previous is not None:
+        # Refresh the displayed row once when detail data is newer than the list.
+        total,_,_,parts,_=score59(data,report)
+        updated=(data["ticker"],data["when"],data["price"],parts[0][1],total)
+        shown=tuple(previous[k] for k in ("t","day","price","drop","score"))
+        if updated!=shown and data["when"]>=previous["day"] and st.session_state.get("sync511")!=updated:
+            st.session_state.sync511=updated
+            st.session_state.focus511=True
+            st.rerun()
     panel.html(eps_panel57(data["ticker"],report,status,forecast))
+    render_score59(data,report)
     if not annual:
         st.warning("연간 재무제표를 불러오지 못했습니다. 다른 기업을 선택하거나 아래에서 다시 조회하세요.")
         return
@@ -2520,6 +1548,8 @@ def filing57(facts, cik):
 
 # Tickers are a curated guide to competing product lines, not an investment ranking.
 PEERS57 = {
+    "DELL":"HPQ HPE SMCI",
+    "NKE":"LULU ONON DECK", "LULU":"NKE DECK ONON",
     "AAPL":"GOOGL MSFT DELL", "MSFT":"AMZN GOOGL ORCL", "NVDA":"AMD AVGO INTC",
     "GOOGL":"META MSFT AMZN", "AMZN":"WMT MSFT GOOGL", "AVGO":"NVDA AMD MRVL",
     "META":"GOOGL SNAP PINS", "LLY":"NVO MRK ABBV", "BRK-B":"CB PGR MKL",
@@ -2539,7 +1569,14 @@ PEERS57 = {
     "GILD":"ABBV MRK","MS":"GS JPM","ABT":"MDT JNJ","KLAC":"AMAT LRCX",
 }
 # CIK, accession, filing date, latest fiscal year, three EPS observations oldest first.
-EPS57 = {'AAPL': (320193, '0000320193-26-000026', '2026-11-03', 2026, (6.08, 7.46, 8.98)),
+EPS57 = {
+ 'MS': (895421, '0000895421-26-000086', '2026-02-19', 2025, (5.18, 7.95, 10.21)),
+ 'DELL': (1571996, '0001571996-26-000008', '2026-03-16', 2026, (4.6, 6.38, 8.68)),
+ 
+ 'PEP': (77476,'0000077476-26-000007','2026-02-03',2025,(6.56,6.95,6.0)),
+ 'NKE': (320187,'0000320187-26-000088','2026-07-15',2026,(3.73,2.16,2.10)),
+ 'LULU': (1397187,'0001397187-26-000020','2026-03-17',2025,(12.2,14.64,13.26)),
+ 'AAPL': (320193, '0000320193-26-000026', '2026-11-03', 2026, (6.08, 7.46, 8.98)),
  'ABBV': (1551152, '0001551152-26-000008', '2026-02-20', 2025, (2.72, 2.39, 2.36)),
  'AMAT': (6951, '0001628280-26-078645', '2026-12-11', 2026, (8.61, 8.66, 12.62)),
  'AMD': (2488, '0000002488-26-000018', '2026-02-04', 2025, (0.53, 1.0, 2.65)),
@@ -2647,7 +1684,14 @@ def eps_delta57(value,old):
 
 # Yahoo supplies dates for the current/next fiscal years. Use only an annual
 # observation whose end date matches the issuer's FY2027, not generic forward EPS.
-FY27_ANCHORS = {'AAPL': (2026, '2026-09-26'),
+FY27_ANCHORS = {
+ 'MS': (2025, '2025-12-31'),
+ 'DELL': (2026, '2026-01-30'),
+ 
+ 'PEP': (2025, '2025-12-27'),
+ 'NKE': (2026, '2026-05-31'),
+ 'LULU': (2025, '2026-02-01'),
+ 'AAPL': (2026, '2026-09-26'),
  'ABBV': (2025, '2025-12-31'),
  'AMAT': (2026, '2026-10-25'),
  'AMD': (2025, '2025-12-27'),
@@ -2726,19 +1770,510 @@ def estimate58(symbol, trends):
     return candidates[0] if len(candidates)==1 else None
 
 
-@st.cache_data(ttl=3600, show_spinner=False, max_entries=80)
-def forecast58(symbol):
-    if symbol not in FY27_ANCHORS:
+
+# V5.12. Saved values are a dated recovery copy, never interpreted as live data.
+# Last US close, TTM EPS, book value per share, 52-week high if verified,
+# FY2027 estimate, analyst count, period end, estimate 90 days earlier, FY26->27 change.
+SAVED_DAY59 = "2026-12-16"
+SAVED59 = {
+ 'MS': (167.63, 12.61, 68.591, 232.25, 13.62558, 22, '2027-12', 13.68021, 5.78),
+ 'DELL': (349.625, 23.72, -0.718, 595.51, 29.86781, 27, '2027-01', 25.91481, None),
+ 'AAPL': (326.57, 8.98, 7.713, 360.83, 9.43394, 40, '2027-09', 9.59571, None),
+ 'ABBV': (284.5, 5.82, -2.593, 302.98, 16.23469, 29, '2027-12', 16.26754, 16.07),
+ 'AMAT': (304.9, 12.62, 33.046, 739.67, 19.40198, 36, '2027-10', 18.52857, None),
+ 'AMD': (454.45, 4.68, 41.701, 658.52, 17.64064, 49, '2027-12', 15.57069, 118.19),
+ 'AMGN': (466.91, 17.25, 26.534, 488.53, 25.18052, 34, '2027-12', 24.4023, 6.9),
+ 'AMZN': (250.29, 12.57, 56.757, 287.2, 10.69057, 59, '2027-12', 10.50859, -16.45),
+ 'ANET': (204.11, 3.73, 13.018, 217.41, 6.06573, 30, '2027-12', 5.16028, 38.6),
+ 'AVGO': (360.68, 9.36, 23.538, 495.0, 30.68706, 49, '2027-10', 30.29366, 55.27),
+ 'BAC': (44.78, 4.19, 39.255, 65.23, 5.08537, 17, '2027-12', 5.27888, 16.53),
+ 'BRK-B': (558.17, 35.73, None, 596.92, 22.81662, 3, '2027-12', 22.19254, 0.4),
+ 'CAT': (544.63, 25.48, 46.948, 1073.46, 32.14023, 27, '2027-12', 32.37734, 18.8),
+ 'COST': (1013.51, 21.92, 53.776, 1123.67, 22.85202, 33, '2027-08', 22.66559, None),
+ 'CRWD': (235.13, 0.12, 5.737, 286.99, 1.28336, 49, '2027-01', 1.25621, None),
+ 'CSCO': (120.15, 3.76, 13.115, 130.37, 5.47566, 29, '2027-07', 5.14263, None),
+ 'CVX': (192.81, 13.62, 99.591, 236.48, 16.2529, 27, '2027-12', 13.56267, -11.03),
+ 'DIS': (126.24, 5.63, 64.323, 134.39, 7.62373, 27, '2027-09', 7.48264, None),
+ 'GE': (320.2, 8.75, 16.956, 388.84, 9.97605, 13, '2027-12', 9.74578, 22.39),
+ 'GOOGL': (266.0, 19.15, 53.646, 408.61, 14.88879, 53, '2027-12', 14.89817, -23.78),
+ 'GS': (792.94, 69.55, 366.927, 1153.99, 74.50345, 24, '2027-12', 73.76336, 4.26),
+ 'HD': (328.54, 14.25, 18.17, 397.63, 15.66498, 34, '2028-01', 16.0248, 4.61),
+ 'IBM': (267.77, 11.72, 37.6, 332.46, 13.25881, 25, '2027-12', 13.16241, 6.83),
+ 'INTC': (53.65, -2.35, 21.641, 142.35, 1.79401, 45, '2027-12', 2.04479, 20.75),
+ 'JNJ': (253.5, 6.59, 33.87, 290.25, 11.25075, 23, '2027-12', 12.285, 6.2),
+ 'JPM': (292.01, 23.84, 132.297, 366.5, 25.6414, 15, '2027-12', 24.93782, 7.42),
+ 'KO': (93.14, 3.41, 8.687, 100.56, 3.53219, 26, '2027-12', 3.52638, 5.47),
+ 'LIN': (487.91, 15.06, 85.871, 548.2, 18.29749, 10, '2027-12', 18.25571, 2.17),
+ 'LLY': (1331.11, 30.81, 45.187, 1475.25, 51.1055, 29, '2027-12', 47.31582, 43.46),
+ 'LRCX': (184.87, 6.71, 11.134, 438.5, 9.65622, 31, '2027-06', 9.46911, None),
+ 'LULU': (90.495, 11.31, 43.211, 225.98, 7.17392, 26, '2028-01', 8.74688, -25.66),
+ 'MA': (642.64, 19.11, 7.743, 682.16, 23.18772, 42, '2027-12', 23.02481, 15.63),
+ 'MCD': (279.0, 12.64, -0.486, 341.75, 13.64069, 32, '2027-12', 13.9782, 5.4),
+ 'META': (677.91, 29.31, 106.567, 779.82, 33.70931, 57, '2027-12', 33.83572, 16.27),
+ 'MRK': (134.27, 1.0, 18.199, 156.92, 8.89556, 26, '2027-12', 9.55054, 218.87),
+ 'MSFT': (422.29, 19.16, 63.351, 559.15, 20.08393, 33, '2027-06', 19.75972, None),
+ 'MU': (801.79, 74.33, 122.35, 1255.0, 175.04932, 37, '2027-08', 156.79967, None),
+ 'NFLX': (59.6, 3.46, 7.132, 108.95, 3.75648, 46, '2027-12', 3.81626, 4.8),
+ 'NKE': (33.59, 2.08, 10.263, 68.49, 1.24995, 38, '2027-05', 1.70317, None),
+ 'NVDA': (123.28, 9.31, 11.082, 243.37, 9.64922, 53, '2027-01', 9.30687, None),
+ 'ORCL': (112.42, 5.86, 24.301, 250.25, 8.20074, 38, '2027-05', 8.1414, None),
+ 'PANW': (455.27, 0.57, 35.0, 481.24, 4.28006, 53, '2027-07', 4.184, None),
+ 'PEP': (136.1, 7.95, 16.343, 171.48, 8.58613, 24, '2027-12', 8.97539, 2.24),
+ 'PG': (172.78, 6.61, 23.449, 178.24, 6.9973, 21, '2027-06', 6.97974, None),
+ 'PLTR': (182.96, 1.49, 4.661, 212.94, 2.56615, 34, '2027-12', 2.32299, 50.35),
+ 'PM': (177.11, 6.85, -5.092, 214.35, 9.00447, 17, '2027-12', 9.1547, 7.9),
+ 'RTX': (196.61, 6.15, 51.318, 226.88, 8.09477, 25, '2027-12', 7.85586, 4.81),
+ 'TMO': (698.45, 18.96, 147.797, 727.56, 27.79191, 29, '2027-12', 27.53117, 9.95),
+ 'TSLA': (363.56, 0.9, 22.588, 498.83, 2.16833, 33, '2027-12', 2.29264, 25.3),
+ 'TXN': (273.26, 7.71, 20.99, 334.03, 11.59656, 27, '2027-12', 10.1005, 28.04),
+ 'UNH': (338.88, 17.52, 109.482, 461.62, 23.46949, 23, '2027-12', 22.61096, 13.83),
+ 'V': (418.96, 12.32, 19.167, 442.23, 15.03028, 40, '2027-09', 15.0043, None),
+ 'WFC': (74.24, 7.13, 52.858, 97.76, 8.06352, 22, '2027-12', 7.96309, 9.95),
+ 'WMT': (119.43, 2.76, 12.369, 135.16, 2.88962, 42, '2027-01', 2.88661, None),
+ 'XOM': (146.9, 9.42, 65.157, 188.5, 12.19806, 25, '2027-12', 10.75521, -9.84)}
+
+# Yahoo Finance US session reference, independent of the EPS snapshot.
+PRICE_DAY511="2026-12-17"
+PRICES511={'NKE': [33.745, 68.49],
+ 'LULU': [91.105, 225.98],
+ 'PEP': [136.295, 171.48],
+ 'ANET': [217.43, 217.9],
+ 'MCD': [278.59, 341.75],
+ 'ORCL': [120.42, 250.25],
+ 'WFC': [76.705, 97.76],
+ 'LRCX': [197.77, 438.5],
+ 'DIS': [126.34, 134.39],
+ 'LIN': [490.725, 548.2],
+ 'GS': [815.61, 1153.99],
+ 'AMAT': [323.79, 739.67],
+ 'CRWD': [240.84, 286.99],
+ 'TXN': [287.745, 334.03],
+ 'NFLX': [60.535, 108.95],
+ 'CAT': [567.535, 1073.46],
+ 'IBM': [271.16, 332.46],
+ 'TMO': [707.42, 727.56],
+ 'INTC': [57.79, 142.35],
+ 'AMGN': [469.45, 488.53],
+ 'RTX': [195.5, 226.88],
+ 'PM': [178.795, 214.35],
+ 'BAC': [46.02, 65.23],
+ 'UNH': [345.39, 461.62],
+ 'MRK': [136.985, 156.92],
+ 'HD': [327.56, 397.63],
+ 'GE': [329.1, 388.84],
+ 'PANW': [460.425, 481.24],
+ 'CVX': [197.09, 236.48],
+ 'KO': [92.85, 100.56],
+ 'PG': [171.72, 178.24],
+ 'COST': [1015.92, 1123.67],
+ 'ABBV': [283.14, 302.98],
+ 'CSCO': [125.395, 130.37],
+ 'WMT': [119.24, 135.16],
+ 'MA': [644.77, 682.16],
+ 'XOM': [149.98, 188.5],
+ 'JNJ': [251.67, 290.25],
+ 'MS': [167.63, 232.25],
+ 'DELL': [349.72, 595.51],
+ 'AMD': [499.42, 658.52],
+ 'V': [421.845, 442.23],
+ 'JPM': [300.45, 366.5],
+ 'MU': [834.73, 1255.0],
+ 'BRK-B': [563.44, 596.92],
+ 'TSLA': [373.45, 498.83],
+ 'LLY': [1323.2, 1475.25],
+ 'META': [703.82, 779.82],
+ 'AVGO': [384.17, 495.0],
+ 'AMZN': [259.025, 287.2],
+ 'GOOGL': [279.52, 408.61],
+ 'NVDA': [137.742, 243.37],
+ 'MSFT': [439.42, 559.15],
+ 'AAPL': [328.83, 360.83],
+ 'PLTR': [193.76, 212.94]}
+
+
+def age59(day):
+    try:
+        return (pd.Timestamp.now(tz="America/New_York").date()-datetime.fromisoformat(day).date()).days
+    except (TypeError, ValueError):
+        return 10000
+
+
+def raw59(x):
+    return number56(x.get("raw") if isinstance(x,dict) else x)
+
+
+def positive59(x):
+    n=raw59(x)
+    return n if n is not None and n>0 else None
+
+
+def day59(stamp):
+    try:
+        return pd.to_datetime(positive59(stamp),unit="s",utc=True).tz_convert("America/New_York").date().isoformat()
+    except Exception:
+        return ""
+
+
+def annual_estimate59(symbol,rows):
+    if symbol not in FY27_ANCHORS or not isinstance(rows,list):
         return None
     try:
-        tk=yf.Ticker(symbol)
-        # Trigger the public loader. In yfinance 1.2.0 the table omits endDate,
-        # so keep the raw dated entries from the same response for validation.
-        _=tk.earnings_estimate
-        entries=getattr(getattr(tk,"_analysis",None),"_earnings_trend",None)
-        return estimate58(symbol,entries)
-    except Exception:
+        result=estimate58(symbol,rows)
+        if not result:
+            return None
+        match=next(r for r in rows if r.get("period") in ("0y","+1y") and str(r.get("endDate",""))[:7]==result["ending"])
+        trend=match.get("epsTrend") or {}
+        old=positive59(trend.get("90daysAgo")) if trend.get("epsTrendCurrency","USD")=="USD" else None
+        result.update(old=old,change=None)
+        if match["period"]=="+1y":
+            prior=next((r for r in rows if r.get("period")=="0y"),{})
+            e=prior.get("earningsEstimate") or {}
+            base=positive59(e.get("avg"))
+            if base and e.get("earningsCurrency")=="USD" and 330<=(datetime.fromisoformat(match["endDate"])-datetime.fromisoformat(prior["endDate"])).days<=380:
+                result["change"]=round(100*(result["avg"]/base-1),2)
+        return result
+    except (AttributeError,TypeError,ValueError,KeyError,StopIteration):
         return None
+
+
+def analysis_page59(symbol):
+    # Use only the selected symbol's structured, dated USD data in the public analysis page.
+    if not re.fullmatch(r"[A-Z0-9.-]{1,12}",symbol):
+        return {},None
+    try:
+        url=f"https://finance.yahoo.com/quote/{symbol}/analysis/"
+        req=Request(url,headers={"User-Agent":"StockBuyTimer/5.9 (public company analysis)","Accept":"text/html"})
+        with urlopen(req,timeout=5) as response:
+            html=response.read(3500000).decode("utf-8",errors="replace")
+        for tag,content in re.findall(r"<script\b([^>]*)>(.*?)</script>",html,re.S|re.I):
+            if "application/json" not in tag or f"/quoteSummary/{symbol}?" not in tag:
+                continue
+            try:
+                payload=json.loads(json.loads(content)["body"])["quoteSummary"]["result"][0]
+                quote=payload["price"]
+                if quote.get("symbol")!=symbol or quote.get("currency")!="USD":
+                    continue
+                stamp=day59(quote.get("regularMarketTime"))
+                if not 0<=age59(stamp)<=7:
+                    continue
+                summary=payload.get("summaryDetail") or {}
+                estimate=annual_estimate59(symbol,(payload.get("earningsTrend") or {}).get("trend"))
+                return dict(price=positive59(quote.get("regularMarketPrice")),day=stamp,
+                            pe=positive59(summary.get("trailingPE")),high=positive59(summary.get("fiftyTwoWeekHigh"))),estimate
+            except (TypeError,KeyError,ValueError,IndexError,AttributeError):
+                continue
+    except Exception:
+        pass
+    return {},None
+
+
+def price_history59(ticker):
+    try:
+        f=ticker.history(period="1y",auto_adjust=False,actions=True,timeout=6)
+        f=f.dropna(subset=["Close"]).sort_index()
+        end=f.index[-1]
+        day=end.date().isoformat()
+        f=f[f.index>end-timedelta(weeks=52)]
+        splits=f.index[f["Stock Splits"]>0] if "Stock Splits" in f else []
+        return dict(price=positive59(f.Close.iloc[-1]),day=day,
+                    high=positive59(f.High.max()) if f.High.count()>=210 else None,
+                    split=splits[-1].date().isoformat() if len(splits) else "")
+    except Exception:
+        return {}
+
+
+def book59(ticker):
+    try:
+        f=get_statement56(ticker,"quarterly_balance_sheet")
+        dt=max(f.columns)
+        if not 0<=age59(dt.date().isoformat())<=180:
+            return None
+        equity=row56(f,dt,"Common Stock Equity")
+        shares=positive59(row56(f,dt,"Ordinary Shares Number"))
+        if equity is not None and shares:
+            return equity/shares
+    except Exception:
+        pass
+    return None
+
+
+# Refresh the per-ticker fallback whenever a complete quote is available.
+# Only numeric company data is written, no user selections or credentials.
+def last_good59(symbol):
+    baseline=(PRICE_DAY511 if symbol in ("DELL","MS") else SAVED_DAY59,SAVED59.get(symbol))
+    if not re.fullmatch(r"[A-Z0-9-]{1,12}",symbol):
+        return baseline
+    path=SNAPSHOT_PATH.parent / f"quote59_{symbol}.json"
+    try:
+        item=json.loads(path.read_text(encoding="utf-8"))
+        day=item["day"]
+        fields=item["values"]
+        if (item["symbol"]==symbol and 0<=age59(day)<=7 and day>=baseline[0]
+            and len(fields)==9 and all(raw59(fields[i]) is not None for i in (0,1,3,4,5,7))
+            and all(v is None or isinstance(v,(int,float)) for i,v in enumerate(fields) if i!=6)
+            and re.fullmatch(r"[0-9]{4}-[0-9]{2}",fields[6])):
+            return day,fields
+    except (OSError,ValueError,KeyError,TypeError,IndexError):
+        pass
+    return baseline
+
+
+def remember59(symbol,q):
+    f=q["forecast"]
+    if (not re.fullmatch(r"[A-Z0-9-]{1,12}",symbol) or not f or not f.get("old")
+        or not q["price"] or not q["high"] or q["eps"] is None
+        or any("저장" in flag for flag in q["flags"])):
+        return
+    try:
+        day,old=last_good59(symbol)
+        if old and day>q["when"]:
+            return
+        values=[q["price"],q["eps"],q["book"],q["high"],f["avg"],f["n"],f["ending"],f["old"],f["change"]]
+        persist_snapshot(SNAPSHOT_PATH.parent / f"quote59_{symbol}.json",
+                         {"symbol":symbol,"day":q["when"],"values":values})
+    except (OSError,TypeError,ValueError):
+        pass
+
+
+def resolve59(symbol,info,forecast,web,web_est,hist,book):
+    flags=[]
+    saved_day,saved=last_good59(symbol)
+    if not 0<=age59(saved_day)<=7:
+        saved=None
+    qday=day59(info.get("regularMarketTime"))
+    p=positive59(info.get("regularMarketPrice")) or positive59(info.get("currentPrice"))
+    if not 0<=age59(qday)<=7 or info.get("currency","USD")!="USD":
+        p=None
+    split=day59(info.get("lastSplitDate")) or hist.get("split","")
+    if split and split>saved_day:
+        saved=None
+    candidates=[(d,v,k,h) for d,v,k,h in [
+        (qday,p,"시세",positive59(info.get("fiftyTwoWeekHigh"))),
+        (web.get("day"),web.get("price"),"분석 페이지",web.get("high")),
+        (hist.get("day"),hist.get("price"),"일봉",hist.get("high"))]
+        if v and 0<=age59(d)<=7]
+    if saved:
+        candidates.append((saved_day,saved[0],"저장 시세",saved[3]))
+    if symbol in PRICES511 and 0<=age59(PRICE_DAY511)<=7 and (not split or split<=PRICE_DAY511) and (not saved or saved_day<PRICE_DAY511):
+        last,peak=PRICES511[symbol]
+        candidates.append((PRICE_DAY511,last,"저장 시세",peak))
+    if candidates:
+        day,price,source,_=max(candidates,key=lambda row:row[0])
+        high=next((h for d,v,k,h in candidates if d==day and h and h>=price*.9999),None)
+        if source!="시세":
+            flags.append(source)
+    else:
+        day,price,high="",None,None
+    eps=raw59(info.get("trailingEps")) if info.get("financialCurrency","USD")=="USD" else None
+    # Never combine a P/E with a price from a different snapshot.
+    if eps is None:
+        for same_price,same_pe in [(p,positive59(info.get("trailingPE"))),(web.get("price"),web.get("pe"))]:
+            if same_price and same_pe:
+                eps=round(same_price/same_pe,4)
+                flags.append("동일 시점 주가와 PER로 EPS 역산")
+                break
+    if eps is None and saved and saved[1] is not None:
+        eps=saved[1]
+        flags.append("저장 EPS")
+    if book is None and saved and saved[2] is not None:
+        book=saved[2]
+        flags.append("저장 주당순자산")
+    if symbol=="BRK-B":
+        # Data providers may pair B shares with class A book value.
+        book=None
+        flags.append("종류주 기준이 다른 PBR 제외")
+    if book is not None and book<=0:
+        flags.append("순자산이 0 이하라 PBR 제외")
+    if eps is not None and eps<=0:
+        flags.append("EPS가 0 이하라 PER 제외")
+    if not forecast or (forecast.get("old") is None and web_est and web_est.get("old")):
+        forecast=web_est or forecast
+    if not forecast and saved and saved[4] is not None:
+        forecast=dict(avg=saved[4],n=saved[5],ending=saved[6],old=saved[7],change=saved[8],saved=saved_day)
+        flags.append("저장 추정치")
+    if any("저장" in flag and flag!="저장 시세" for flag in flags):
+        flags.append(f"저장 재무·전망 기준일 {saved_day} (미국)")
+    return dict(when=day,price=price,eps=eps,pe=price/eps if price and eps and eps>0 else None,
+                pbr=price/book if price and book and book>0 else None,high=high,split=split,
+                forecast=forecast,flags=flags,book=book)
+
+
+def fetch59(symbol):
+    ticker=yf.Ticker(symbol)
+    try:
+        info=ticker.info or {}
+        if not isinstance(info,dict) or info.get("symbol",symbol)!=symbol:
+            info={}
+    except Exception:
+        info={}
+    if info.get("currency","USD")!="USD" or (info.get("regularMarketTime") and not 0<=age59(day59(info["regularMarketTime"]))<=7):
+        info={}
+    forecast=None
+    if symbol in FY27_ANCHORS:
+        try:
+            _=ticker.earnings_estimate
+            forecast=annual_estimate59(symbol,getattr(getattr(ticker,"_analysis",None),"_earnings_trend",None))
+        except Exception:
+            pass
+    web,web_est={},None
+    if (symbol in FY27_ANCHORS and (not forecast or not forecast.get("old"))) or raw59(info.get("trailingEps")) is None or not info.get("regularMarketTime"):
+        web,web_est=analysis_page59(symbol)
+    hist={}
+    if not ((info.get("regularMarketTime") and positive59(info.get("regularMarketPrice")) and positive59(info.get("fiftyTwoWeekHigh"))) or (web.get("price") and web.get("high"))):
+        hist=price_history59(ticker)
+    book=raw59(info.get("bookValue"))
+    if book is None and symbol!="BRK-B":
+        pb=positive59(info.get("priceToBook"))
+        price=positive59(info.get("regularMarketPrice"))
+        book=price/pb if price and pb else book59(ticker)
+    result=resolve59(symbol,info,forecast,web,web_est,hist,book)
+    remember59(symbol,result)
+    result["industry"]=str(info.get("industry",""))
+    return result
+
+
+class Incomplete59(Exception):
+    pass
+
+
+@st.cache_data(ttl=1800,show_spinner=False,max_entries=90)
+def good_quote59(symbol):
+    q=fetch59(symbol)
+    if (not q["price"] or q["eps"] is None or not q["high"] or not q["forecast"] or not q["forecast"].get("old")
+        or (q["book"] is None and symbol!="BRK-B") or any("저장" in s for s in q["flags"])):
+        raise Incomplete59(q)
+    return q
+
+
+@st.cache_data(ttl=180,show_spinner=False,max_entries=90)
+def quote59(symbol):
+    try:
+        return good_quote59(symbol)
+    except Incomplete59 as partial:
+        return partial.args[0]
+
+
+
+def score59(data,report):
+    """Drawdown screen, not a fair-value model. Missing data never raises a score."""
+    high=positive59(data.get("high"))
+    price=positive59(data.get("price"))
+    eps=number56(data.get("eps"))
+    fc=data.get("forecast") or {}
+    old=positive59(fc.get("old"))
+    avg=number56(fc.get("avg"))
+    peak=max(report[4]) if report and len(report[4])==3 else None
+    drop=round(100*(price/high-1),8) if price and high and high>=price*.9999 else None
+    strength=round(100*(eps/peak-1),8) if peak and peak>0 and eps is not None else None
+    revision=round(100*(avg/old-1),8) if old and avg is not None else None
+    def points(v,limit):
+        return round(max(0,min(1,v))*limit)
+    parts=[
+        ("52주 고점 대비",drop,points(-drop/30,40) if drop is not None else None,40),
+        ("3년 최고 대비 현재 EPS",strength,points(1+strength/30,35) if strength is not None else None,35),
+        ("FY27 전망 · 90일 변화",revision,points((revision+10)/15,25) if revision is not None else None,25)]
+    reasons=[]
+    cautions=[]
+    if not 0<=age59(data.get("when"))<=7 or drop is None:
+        reasons.append("최근 주가와 52주 고점 확인 필요")
+    if not report or not 0<=age59(report[2])<=430:
+        reasons.append("최근 연간 공시 확인 필요")
+    if report and report[3]>=2027:
+        reasons.append("FY2027 공시 완료 · 다음 추정 연도 설정 필요")
+    if report and data.get("split") and data["split"]>report[2]:
+        reasons.append("공시 후 주식분할로 EPS 단위 확인 필요")
+        parts[1]=(parts[1][0],None,None,35)
+    elif eps is not None and eps<=0:
+        reasons.append("최근 12개월 EPS가 0 이하")
+    elif strength is None:
+        reasons.append("비교 가능한 EPS 부족")
+    elif strength<=-20:
+        reasons.append("최근 EPS가 3년 최고치보다 20% 이상 낮음")
+    if avg is not None and avg<=0:
+        reasons.append("FY2027 예상 EPS가 0 이하")
+    elif revision is None:
+        reasons.append("FY2027 추정치 또는 90일 전 자료 부족")
+    elif revision<=-10:
+        reasons.append("90일간 EPS 전망이 10% 이상 하락")
+    if fc.get("n",0)<3 and avg is not None:
+        reasons.append("추정 참여자 3명 미만")
+    if fc.get("change") is not None and fc["change"]<=-10:
+        cautions.append(f'FY2027 예상 EPS가 FY2026 예상치보다 {abs(fc["change"]):.1f}% 낮아요. 이익 감소의 원인을 확인하세요.')
+    if reasons:
+        return None,"평가 보류"," · ".join(reasons),parts,cautions
+    total=sum(r[2] for r in parts)
+    if drop>-15:
+        label,why="낙폭 작음","52주 고점에서 아직 15% 미만 하락했어요."
+    elif total>=75:
+        label,why="우선 검토","고점에서 15% 이상 하락했고, 이익과 전망은 비교적 안정적이에요."
+    else:
+        label,why="관찰 중","주가가 내린 폭과 이익 변화를 함께 확인하세요."
+    if cautions and label=="우선 검토":
+        label,why="이익 전망 확인","최근 전망은 비교적 안정적이지만 내년 예상 이익은 줄었어요."
+    return total,label,why,parts,cautions
+
+
+SCORE_STYLE59="""
+<style>
+.f56 .score59{border:1px solid var(--rule);border-radius:16px;padding:17px 19px;background:linear-gradient(100deg,rgba(21,174,153,.075),var(--tile))}
+.f56 .score59.hold{background:linear-gradient(100deg,rgba(210,152,56,.09),var(--tile))}
+.score59 .tag59{font-size:12px;font-weight:650;border-radius:6px;padding:4px 9px;background:rgba(19,182,156,.13)}
+.score59.hold .tag59{background:rgba(220,162,70,.17)}
+.score59 .tally59{font-size:27px;letter-spacing:-1px;font-weight:750;line-height:1.1}
+.score59 .tally59 small{font-size:14px;letter-spacing:0;color:var(--soft)}
+.score59 .summary59{font-size:14px;margin-top:10px}
+.score59 .parts59{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin-top:16px}
+.score59 .value59{font-size:18px;font-weight:700}
+.score59 .rail59{height:5px;border-radius:5px;background:rgba(130,149,165,.20);margin-top:7px;overflow:hidden}
+.score59 .rail59 div{height:100%;border-radius:5px}
+.score59 .note59{font-size:13px;border-left:3px solid #d59b43;padding-left:10px;margin-top:12px}
+@container(max-width:640px){
+.score59 .parts59{grid-template-columns:1fr;gap:11px;margin-top:13px}
+.score59 .item59{display:grid;align-items:center;gap:2px 7px;grid-template-columns:1fr auto}
+.score59 .rail59{grid-column:1/-1;margin-top:1px}
+.score59 .value59{font-size:15px}
+.score59 .item59 .band{gap:8px}
+.f56 .score59{padding:13px}
+.score59 .summary59{font-size:13px}
+.score59 .tally59{font-size:23px}
+.score59 .tag59{padding:3px 6px}
+}
+@container(max-width:350px){
+.score59 .item59{grid-template-columns:1fr}
+.score59 .label{font-size:12px}
+}
+</style>
+"""
+
+
+def render_score59(data,report):
+    total,label,why,parts,cautions=score59(data,report)
+    boxes=[]
+    for (name,val,pts,limit),color in zip(parts,["#23b4a1","#739ee5","#a58bea"]):
+        value="—" if val is None else f"{val:+.1f}%"
+        credit="—" if pts is None else str(pts)
+        width=100*(pts or 0)/limit
+        boxes.append(f'<div class="item59"><span class="sub">{name}</span>'
+          f'<div class="band"><span class="value59">{value}</span><span class="sub">{credit}/{limit}점</span></div>'
+          f'<div class="rail59"><div style="width:{width:.2f}%;background:{color}"></div></div></div>')
+    tally=f'<span class="tally59">{total}<small> / 100</small></span>' if total is not None else ""
+    warnings="".join(f'<div class="note59">{escape(text)}</div>' for text in cautions)
+    state="hold" if total is None or cautions else ""
+    st.html(SCORE_STYLE59+f"""<div class="f56"><div class="score59 {state}">
+    <div class="band"><span class="head">종합 매력도 <span class="sub">· 낙폭 중심</span></span>
+    <div class="band"><span class="tag59">{label}</span>{tally}</div></div>
+    <div class="summary59">{escape(why)}</div>
+    <div class="parts59">{''.join(boxes)}</div>{warnings}</div></div>""")
+    with st.expander("점수와 평가 보류 기준"):
+        st.markdown("""**장기투자 후보를 살펴보는 순서**를 정하기 위한 시범 기준입니다. 적정가나 반등 확률을 뜻하지 않습니다.
+
+- **낙폭 40점** · 52주 장중 최고가에서 30% 하락할 때까지 비례해서 올라갑니다. 더 하락해도 40점입니다.
+- **이익 유지 35점** · 최근 12개월 EPS가 최근 3개 회계연도 중 최고 EPS 이상이면 만점입니다. 최고치보다 30% 낮으면 0점입니다.
+- **전망 변화 25점** · 같은 FY2027의 평균 EPS 전망을 90일 전과 비교합니다. 10% 하향 시 0점, 5% 이상 상향 시 만점입니다. 세 항목 모두 구간 안에서 비례 배점하고 반올림합니다.
+- **평가 보류** · 최근 EPS가 최고치보다 20% 이상 낮거나 전망이 10% 이상 하향되면 합계를 표시하지 않습니다. 최근 또는 예상 EPS가 0 이하이거나 추정 참여자가 3명 미만인 경우, 기준일이나 자료가 불충분한 경우도 보류합니다.
+- **우선 검토** · 15% 이상 하락하고 총점이 75점 이상이면 표시합니다. FY2026과 FY2027 추정치가 함께 있을 때 다음 해 예상 EPS가 10% 이상 감소하면 ‘이익 전망 확인’을 먼저 표시합니다.
+
+일회성 이익, 사업 경쟁력, 적정 PER, 은행의 대손 비용 등은 점수에 포함되지 않습니다. 실적과 추정치의 회계 기준도 다를 수 있어요.""")
 
 
 def eps_panel57(ticker, report, status, forecast=None):
@@ -2776,6 +2311,8 @@ def eps_panel57(ticker, report, status, forecast=None):
     if show_est:
         label=f'{forecast["n"]}명 평균' if avg is not None else '자료 없음'
         ending=f' · {forecast["ending"]} 결산 예상' if avg is not None else ''
+        if forecast and forecast.get("saved"):
+            ending+=f" · 저장 {forecast['saved']}" 
         blocks.append(f'<div class="ecell estimate58"><span class="sub">FY2027(E)</span><b>{dollars(avg)}</b>'
                       f'{track(avg,"#a593ec")}<span class="trend">{label}</span></div>')
         extra=(f'<div class="esource"><a href="https://finance.yahoo.com/quote/{escape(ticker)}/analysis/" target="_blank" rel="noopener noreferrer">'
@@ -2795,23 +2332,791 @@ def peer_line57(ticker):
     st.html(f'<div class="f56"><div class="peerline"><span class="sub">주요 경쟁사</span>{chips}</div></div>')
 
 
-def fundamentals56():
+
+# V5.12 · A single responsive list for screening, saved companies and dividends.
+BOARD_STYLE = """
+:host{display:block}
+*{box-sizing:border-box}
+#board{container-type:inline-size;--ink:var(--st-text-color,inherit);color:var(--ink);font-family:inherit;font-variant-numeric:tabular-nums;--soft:color-mix(in srgb,currentColor 67%,transparent);--rule:color-mix(in srgb,currentColor 13%,transparent);--light:color-mix(in srgb,currentColor 3%,transparent);--accent:#159a8b;--gold:#c38622;line-height:1.4}
+button,select,input{font:inherit;color:inherit;box-sizing:border-box}
+button{border:none;cursor:pointer;background:none;padding:0}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #20b6a2;outline-offset:-2px}
+.toolbar{display:flex;align-items:center;gap:10px;margin-bottom:13px}
+.search,select{background:var(--light);border:1px solid var(--rule);border-radius:10px;height:42px;font-size:14px;padding:0 12px;min-width:0}
+.search{flex:1;display:flex;align-items:center;gap:9px}
+.search svg{width:17px;flex-shrink:0}
+.search input{width:100%;background:none;border:0;min-width:0;padding:5px}
+.deck{grid-template-columns:repeat(auto-fill,minmax(min(290px,100%),1fr))!important}
+select option{background:var(--st-background-color,Canvas);color:var(--st-text-color,CanvasText)}
+.tools,.foot{font-size:12px;color:var(--soft);margin:8px 1px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.shell{border:1px solid var(--rule);border-radius:15px;overflow:hidden}
+.item,.hdr{display:flex;align-items:center;position:relative}
+.item{border-top:1px solid var(--rule)}
+.item:first-child{border:0}
+.hdr{background:var(--light);font-size:12px;color:var(--soft);font-weight:600}
+.item:hover,.item:focus-within{background:rgba(24,178,159,.075)}
+.grid{display:grid;align-items:center;width:100%;min-width:0;gap:10px;text-align:right;padding:12px 15px 12px 8px;grid-template-columns:30px minmax(125px,1.6fr) 1fr 1fr 1fr 1.05fr minmax(95px,1fr) 14px}
+.hdr .grid{padding-block:10px}
+.item .grid{font-size:14px;font-weight:520;min-height:65px}
+.grid span{min-width:0}.grid .name{text-align:left;overflow:hidden}
+.name b,.name small,.name em{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.name b{font-size:15px;font-weight:720;letter-spacing:.1px}
+.name small{font-size:12px;color:var(--soft);font-weight:420;margin-top:2px}
+.rank{font-size:12px;text-align:center;color:var(--soft)}
+.fav,.spacer{width:42px;flex-shrink:0;text-align:center}
+.fav{height:44px;display:grid;place-items:center;color:var(--soft);opacity:.7}
+.fav svg{width:19px;height:19px}.fav.on,.fav:hover{color:#dfa72b;opacity:1}
+.fav.on svg{fill:currentColor}
+.metric{font-size:16px;font-weight:720}
+.meter{display:block;height:4px;border-radius:9px;background:var(--rule);margin:4px 0 0 auto;max-width:80px;overflow:hidden}
+.meter i{display:block;height:100%;background:#26b9a3;border-radius:8px}
+.pill{font-size:12px;line-height:1.6;font-weight:600;white-space:nowrap;justify-self:end;padding:4px 9px;border-radius:7px;background:var(--light)}
+.good{background:rgba(26,183,158,.14);color:color-mix(in srgb,#18b59c 65%,var(--st-text-color,#555))}
+.warn{background:rgba(218,151,55,.13);color:color-mix(in srgb,#d3952d 70%,var(--st-text-color,#555))}
+.muted{color:var(--soft)}
+.arrow{color:var(--soft);font-size:21px;font-weight:400;text-align:center}
+.hide{display:none!important}
+.empty{text-align:center;padding:32px 8px;word-break:keep-all;font-size:14px}
+.deck{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:12px}
+.deck .item{display:block;border:1px solid var(--rule);border-radius:14px;overflow:hidden}
+.deck .fav{position:absolute;z-index:1;right:7px;top:6px}
+.card{width:100%;display:block;text-align:left;padding:18px}
+.card .name{display:block;max-width:80%;margin-bottom:17px}.card .name b{font-size:19px}
+.brief{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brief b{font-size:22px}.brief .meter{max-width:none;margin:9px 0 15px}
+.pair{display:flex;justify-content:space-between;font-size:13px;margin:6px 0;gap:10px}
+.pair span:first-child{color:var(--soft)}.pair strong{font-weight:650}
+.card .why{border-top:1px solid var(--rule);padding-top:12px;margin-top:12px;font-size:13px;word-break:keep-all;display:block}
+.div .grid{grid-template-columns:32px minmax(130px,1.6fr) 1fr 1fr 1fr 1.25fr 14px}
+.div .spacer{width:8px}
+@container(max-width:840px){
+.grid{grid-template-columns:26px minmax(96px,1.4fr) 1fr 1fr 1fr 1.1fr 10px;gap:7px;padding-right:10px}
+.estimate{display:none}
+.div .grid{grid-template-columns:25px minmax(90px,1.5fr) 1fr 1fr 1fr 1.3fr 10px}
+.fav,.spacer{width:36px}
+}
+@container(max-width:630px){
+.grid,.div .grid{grid-template-columns:23px minmax(70px,1.35fr) 1fr 1fr 9px;padding:10px 8px 10px 0;gap:6px}
+.price,.decision,.div .average,.div .income{display:none}
+.div .grid{padding-left:7px}.div .spacer{width:0}
+.grid .name em{display:block!important;font-style:normal;font-size:11px;color:var(--soft);white-space:normal}
+.grid .name small{margin-top:0;font-size:11px}
+.item .grid,.search,select{font-size:13px}
+.pill{padding:2px 5px;font-size:11px}.tools,.foot{font-size:11px;gap:4px}
+.name b,.metric{font-size:14px}.hdr,.rank{font-size:11px}
+.search,select{padding:0 7px}.search{gap:3px}.toolbar{gap:6px}
+.fav,.spacer{width:33px}.fav svg{width:17px}
+.meter{max-width:56px}.arrow{font-size:18px}
+}
+@container(max-width:350px){
+.grid,.div .grid{gap:4px;grid-template-columns:19px minmax(61px,1.25fr) 1fr .95fr 7px}
+.search svg{display:none}.search input{font-size:12px}.item .grid{font-size:12px}
+.fav,.spacer{width:29px}.hdr .grid{font-size:10px}
+}
+"""
+BOARD_JS = r"""
+export default function({parentElement, data, setTriggerValue}) {
+ const root=parentElement.querySelector('#board');
+ const {rows,mode}=data;
+ const div=mode==='div',watch=mode==='watch',single=mode==='one';
+ const savedKey='stock-buy-timer.favorites.1', viewKey='stock-buy-timer.view.'+mode;
+ const get=(store,key,fallback)=>{try{return JSON.parse(window[store].getItem(key))??fallback}catch{return fallback}};
+ const put=(store,key,v)=>{try{window[store].setItem(key,JSON.stringify(v));return true}catch{return false}};
+ const init=get('localStorage',savedKey,[]);
+ let fav=new Set(Array.isArray(init)?init:[]);
+ const view=get('sessionStorage',viewKey,{});
+ const safe=s=>String(s??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
+ const fmt=(v,unit='',digits=1,sign=false)=>v==null?'—':(sign&&v>0?'+':'')+Number(v).toLocaleString('en-US',{minimumFractionDigits:digits,maximumFractionDigits:digits})+unit;
+ const money=v=>v==null?'—':'$'+fmt(v,'',2);
+ const star=r=>'<button class="fav '+(fav.has(r.t)?'on':'')+'" aria-label="'+safe(r.t)+' 관심 종목" aria-pressed="'+fav.has(r.t)+'" data-star="'+safe(r.t)+'"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round"><path d="m12 2 3.1 6.5 7.1 1-5.1 5 1.2 7.1-6.3-3.4-6.3 3.4 1.2-7.1-5.1-5 7.1-1Z"/></svg></button>';
+ const status=r=>r.label==='우선 검토'?'good':r.label==='이익 전망 확인'?'warn':r.score==null?'muted':'';
+ const meter=r=>r.score==null?'':'<span class="meter"><i style="width:'+r.score+'%"></i></span>';
+ const name=r=>'<span class="name"><b>'+safe(r.t)+'</b><small>'+safe(r.name)+'</small><em class="hide">'+safe(div?(r.income==null?'—':fmt(r.income,'원/년',0)):r.label)+'</em></span>';
+ const pill=r=>'<span class="pill '+status(r)+'">'+safe(r.label)+'</span>';
+ const pair=(a,b)=>'<span class="pair"><span>'+a+'</span><strong>'+b+'</strong></span>';
+ const item=(r,i)=>{
+   const index='<span class="rank">'+(r.extra&&!div?'＋':i+1)+'</span>';
+   let cell=index+name(r);
+   if(div)cell+='<span>'+fmt(r.yield,'% ',2)+'</span><span class="average">'+fmt(r.avg,'%',2)+'</span><span class="metric">'+fmt(r.gap,'%p',2,true)+'</span><span class="income">'+fmt(r.income,'원',0)+'</span>';
+   else cell+='<span class="price">'+money(r.price)+'</span><span>'+fmt(r.drop,'%')+'</span><span class="estimate">'+fmt(r.rev,'%',1,true)+'</span><span class="metric">'+(r.score==null?'보류':r.score+'점')+meter(r)+'</span><span class="decision">'+pill(r)+'</span>';
+   cell+='<span class="arrow">›</span>';
+   if(watch)cell=name(r)+'<span class="brief"><b>'+(r.score==null?'평가 보류':r.score+'점')+'</b>'+pill(r)+'</span><span class="brief" style="display:block">'+meter(r)+'</span>'+pair('주가',safe(r.priceText))+pair('52주 고점 대비',fmt(r.drop,'%'))+pair('FY27 전망 · 90일 변화',fmt(r.rev,'%',1,true))+pair('시세 기준일',safe(r.day||'—'))+'<span class="why">'+safe(r.why)+'</span>';
+   return '<div class="item">'+(div?'<span class="spacer"></span>':star(r))+'<button class="'+(watch?'card':'grid')+'" data-open="'+safe(r.t)+'" aria-label="'+safe(r.t)+' '+(div?'배당 상세':'기업 분석')+'">'+cell+'</button></div>';
+ };
+ const headings=div?'<span>현재</span><span class="average">5년 평균</span><span>평균 대비</span><span class="income">연 배당 추정</span>':'<span class="price">주가</span><span>고점 대비</span><span class="estimate">EPS 수정률</span><span>매력도</span><span class="decision">상태</span>';
+ const choices=div?[['gap','평균 대비순'],['yield','배당률순'],['years','배당 성장 연수순']]:[['score','매력도순'],['drop','낙폭순'],['rev','EPS 수정률순'],['base','편입 비중순']];
+ const row=rows[0];
+ if(single) root.innerHTML='<div class="tools" style="margin:0;scroll-margin-top:72px"></div><div class="foot" style="margin:0"></div>';
+ else root.innerHTML='<div class="toolbar"><div class="search"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8" cy="8" r="6"/><path d="m13 13 5 5"/></svg><input aria-label="기업 검색" type="search" placeholder="기업명 또는 티커"></div><select aria-label="정렬 기준">'+choices.map(k=>'<option value="'+k[0]+'">'+k[1]+'</option>').join('')+'</select></div><div class="tools"></div><div class="'+(watch?'':'shell')+' '+(div?'div':'')+'">'+(watch?'':'<div class="hdr"><span class="spacer"></span><div class="grid"><span class="rank">#</span><span class="name">기업</span>'+headings+'<span></span></div></div>')+'<div class="body '+(watch?'deck':'')+'"></div></div><div class="foot"></div>';
+ const select=root.querySelector('select'),input=root.querySelector('input'),tools=root.querySelector('.tools');
+ if(input){
+  input.value=view.term||'';
+  if(choices.some(c=>c[0]===view.order))select.value=view.order;
+ }
+ function draw(){
+   if(single){
+    tools.innerHTML='<div style="display:flex;align-items:center">'+star(row)+'<span>'+(fav.has(row.t)?'관심 종목에 저장됨':'별표로 관심 종목에 추가')+'</span></div>'+(data.inline?'<button type="button" class="return512" style="text-decoration:underline;text-underline-offset:3px">목록으로 ↑</button>':'');
+    if(data.inline)tools.querySelector('.return512').onclick=e=>{e.currentTarget.blur();document.getElementById('list512')?.scrollIntoView({block:'start'})};
+    return;
+   }
+   const term=input.value.toLowerCase().trim(),key=select.value;
+   let list=rows.filter(r=>watch?fav.has(r.t):!r.extra||term);
+   list.sort((a,b)=>(watch?0:Number(!!a.extra)-Number(!!b.extra))||Number(a[key]==null)-Number(b[key]==null)||(key==='base'||key==='drop'?a[key]-b[key]:b[key]-a[key])||a.base-b.base);
+   const positions=new Map(list.map((r,i)=>[r.t,i]));
+   list=list.filter(r=>[r.t,r.name,r.alt].join(' ').toLowerCase().includes(term));
+   tools.innerHTML='<span>'+list.length+'개 기업'+(list.some(r=>r.extra)?' · ＋ 추가 관찰':'')+'</span><span>'+(div?'최근 12개월 기준':watch?'이 브라우저에 저장':'종목을 누르면 기업 분석으로 이동')+'</span>';
+   root.querySelector('.body').innerHTML=list.map(r=>item(r,positions.get(r.t))).join('')||'<div class="empty">'+(watch&&!term?'매수 타이밍에서 종목을 선택한 뒤 상세 위의 별표를 눌러보세요.':'일치하는 기업이 없어요.')+'</div>';
+   put('sessionStorage',viewKey,{term:input.value,order:key});
+ }
+ draw();
+ if(single&&data.focus)requestAnimationFrame(()=>tools.scrollIntoView({block:'start'}));
+ if(input){input.oninput=draw;select.onchange=draw}
+ root.onclick=e=>{
+  const a=e.target.closest('button');if(!a)return;
+  const t=a.dataset.star;
+  if(t){
+   if(fav.has(t))fav.delete(t);else fav.add(t);
+   if(!put('localStorage',savedKey,[...fav]))root.querySelector('.foot').textContent='브라우저 저장이 차단되어 관심 종목을 유지할 수 없어요.';
+   draw();return;
+  }
+  if(a.dataset.open){
+   put('sessionStorage',viewKey+'.return',a.dataset.open);
+   setTriggerValue('pick',a.dataset.open);
+  }
+ };
+ const resume=get('sessionStorage',viewKey+'.return','');
+ if(resume&&!single){
+   put('sessionStorage',viewKey+'.return','');
+   const target=[...root.querySelectorAll('[data-open]')].find(a=>a.dataset.open===resume);
+   if(target)requestAnimationFrame(()=>target.scrollIntoView({block:'nearest'}));
+ }
+}
+"""
+board510=st.components.v2.component('stock_board_510',html='<div id="board"></div>',css=BOARD_STYLE,js=BOARD_JS)
+
+def show_board510(rows,mode):
+    result=board510(data={"rows":rows,"mode":mode},key="board510_"+mode,on_pick_change=lambda:None)
+    picked=result.pick
+    if picked and any(r["t"]==picked for r in rows):
+        if mode=="div":
+            st.switch_page(DIV_DETAIL,query_params={"ticker":picked})
+        elif mode=="watch":
+            st.switch_page(COMPANY_PAGE,query_params={"ticker":picked,"via":mode})
+
+from threading import Lock,Thread
+import time
+
+@st.cache_resource
+def board_cache510():
+    return {"lock":Lock(),"busy":False,"next":0,"quotes":{},"reports":{},"checked":0,"message":""}
+
+
+def update_board510(symbols,force=False):
+    # One process-wide, paced worker. No UI calls or personal data in the worker.
+    cache=board_cache510()
+    due=[]
+    for symbol in symbols:
+        day,saved=last_good59(symbol)
+        if force or age59(day)>1 or not saved:
+            due.append(symbol)
+    if not due:
+        return
+    with cache["lock"]:
+        if cache["busy"] or time.monotonic()<cache["next"]:
+            return
+        cache.update(busy=True,checked=0,message="")
+    def run():
+        misses=0
+        try:
+            for symbol in due:
+                try:
+                    q=fetch59(symbol)
+                    if q["price"] and q["forecast"] and q["high"] and q["eps"] is not None and not any("저장" in x for x in q["flags"]):
+                        with cache["lock"]:
+                            cache["quotes"][symbol]=q
+                        misses=0
+                    else:
+                        misses+=1
+                except Exception:
+                    misses+=1
+                with cache["lock"]:
+                    cache["checked"]+=1
+                if misses>=3:
+                    break
+                time.sleep(2.5)
+        finally:
+            with cache["lock"]:
+                cache.update(busy=False,next=time.monotonic()+(900 if misses>=3 else 3600),
+                    message="조회 지연으로 갱신을 멈췄어요. 기존 자료를 유지합니다." if misses>=3 else "목록 갱신을 마쳤어요.")
+    Thread(target=run,daemon=True,name="market-quote-refresh").start()
+
+
+# V5.12. Values in USD by company, independent of SPY's free-float weights.
+CAP_URL511="https://www.slickcharts.com/sp500"
+CAP_DAY511="2026-12-17"
+CAP_BASE511={'AAPL': 4777382171590,
+ 'GOOGL': 3410771150492,
+ 'NVDA': 3304032000000,
+ 'MSFT': 3262542626336,
+ 'AMZN': 2800862336573,
+ 'AVGO': 1835069245444,
+ 'META': 1799471142532,
+ 'TSLA': 1476359045589,
+ 'BRK-B': 1196748057507,
+ 'LLY': 1178423609192,
+ 'MU': 947254765396,
+ 'WMT': 943992470420,
+ 'AMD': 826347759550,
+ 'JPM': 797474224334,
+ 'V': 786992596134,
+ 'XOM': 611867049710,
+ 'JNJ': 605888698919,
+ 'MA': 561834543560,
+ 'ABBV': 500452831404,
+ 'CSCO': 494272613724,
+ 'PLTR': 466550995891,
+ 'COST': 450695448535,
+ 'KO': 399349895660,
+ 'PG': 397956412304,
+ 'CVX': 384543320168,
+ 'PANW': 377908763000,
+ 'ORCL': 375119514387,
+ 'GE': 339988282288,
+ 'MRK': 338098585126,
+ 'HD': 326640945942,
+ 'BAC': 317375113231,
+ 'UNH': 309411839963,
+ 'INTC': 307116645000,
+ 'PM': 278658012008,
+ 'ANET': 274733154757,
+ 'RTX': 263885798042,
+ 'TXN': 262834152383,
+ 'TMO': 262128490618,
+ 'MS': 261986471344,
+ 'CAT': 259700251947,
+ 'AMAT': 256921616989,
+ 'IBM': 256353622027,
+ 'AMGN': 253910885255,
+ 'NFLX': 248629820775,
+ 'CRWD': 248131571379,
+ 'LRCX': 247019817737,
+ 'GS': 235134467973,
+ 'WFC': 230022784241,
+ 'LIN': 225312809728,
+ 'DELL': 217974369696}
+# Max peak-to-subsequent-trough close drawdown. All 24 US sessions are required.
+COVID_CLOSE511={'NKE': -38.749634,
+ 'LULU': -47.292172,
+ 'PEP': -28.741861,
+ 'ANET': -31.207292,
+ 'MCD': -36.48955,
+ 'ORCL': -28.301206,
+ 'WFC': -47.06499,
+ 'LRCX': -43.720232,
+ 'DIS': -39.30644,
+ 'LIN': -32.578208,
+ 'GS': -43.129819,
+ 'AMAT': -43.643377,
+ 'CRWD': -50.007574,
+ 'TXN': -29.767899,
+ 'NFLX': -22.618397,
+ 'CAT': -33.058819,
+ 'IBM': -37.32972,
+ 'TMO': -24.854297,
+ 'INTC': -33.527045,
+ 'AMGN': -18.263366,
+ 'RTX': -50.534583,
+ 'PM': -33.087907,
+ 'BAC': -48.120514,
+ 'UNH': -36.176345,
+ 'MRK': -19.97107,
+ 'HD': -38.405801,
+ 'GE': -51.546392,
+ 'PANW': -46.784942,
+ 'CVX': -51.038466,
+ 'KO': -37.535339,
+ 'PG': -22.888714,
+ 'COST': -13.647859,
+ 'ABBV': -32.076663,
+ 'CSCO': -29.135535,
+ 'WMT': -13.139659,
+ 'MA': -40.997213,
+ 'XOM': -47.878686,
+ 'JNJ': -25.87207,
+ 'MS': -50.612682,
+ 'DELL': -45.875516,
+ 'AMD': -34.278441,
+ 'V': -36.364912,
+ 'JPM': -42.519459,
+ 'MU': -42.540423,
+ 'BRK-B': -29.30275,
+ 'TSLA': -60.626539,
+ 'LLY': -16.864521,
+ 'META': -32.865883,
+ 'AVGO': -46.824415,
+ 'AMZN': -22.744702,
+ 'GOOGL': -30.870827,
+ 'NVDA': -37.591357,
+ 'MSFT': -27.691158,
+ 'AAPL': -30.668686}
+LATER511={"PLTR","GEV","VLTO","KVUE","CEG","GEHC","SOLV","ABNB","DASH","COIN","APP"}
+
+
+def parse_caps511(text):
+    # Parse only numeric fields from the constituent list. Never execute remote JS.
+    body=text.split("sp500List:[",1)[1].split("]",1)[0]
+    raw={}
+    for symbol,val in re.findall(r'\bsymbol:"([A-Z.\-]+)"[^{}]*?\bmarketCap:([0-9.e+\-]+)',body):
+        symbol=symbol.replace(".","-")
+        value=positive59(val)
+        if not re.fullmatch("[A-Z]{1,6}(-[A-Z])?",symbol) or symbol in raw or not value:
+            raise ValueError("시총 자료 불일치")
+        raw[symbol]=value
+    merged={}
+    for t,v in raw.items():
+        key={"GOOG":"GOOGL","FOX":"FOXA","NWS":"NWSA"}.get(t,t)
+        merged[key]=merged.get(key,0)+v
+    if len(merged)!=500 or not {"GOOG","GOOGL","AAPL","MSFT","NVDA"}<=set(raw):
+        raise ValueError("구성 기업 수 확인 필요")
+    return dict(sorted(merged.items(),key=lambda x:-x[1])[:50])
+
+
+@st.cache_data(ttl=21600,show_spinner=False,max_entries=3)
+def cap_snapshot511(usday):
+    path=SNAPSHOT_PATH.parent/"sp500_caps511.json"
+    try:
+        req=Request(CAP_URL511,headers={"User-Agent":"Mozilla/5.0","Accept":"text/html"})
+        with urlopen(req,timeout=9) as f:
+            caps=parse_caps511(f.read(2500000).decode("utf-8"))
+        try:
+            persist_snapshot(path,{"day":usday,"caps":caps})
+        except OSError:
+            pass
+        return caps,usday,False
+    except Exception:
+        pass
+    try:
+        payload=json.loads(path.read_text(encoding="utf-8"))
+        day,items=payload["day"],payload["caps"]
+        if (CAP_DAY511<=day<=usday and len(items)==50 and
+            all(re.fullmatch(r"[A-Z]{1,6}(-[A-Z])?",t) and positive59(v) for t,v in items.items())):
+            return dict(sorted(items.items(),key=lambda p:-float(p[1]))),day,True
+    except (TypeError,AttributeError,KeyError,ValueError,OSError):
+        pass
+    return CAP_BASE511,CAP_DAY511,True
+
+
+def historic_drop511(close):
+    clean=close.dropna().sort_index()
+    if len(clean)!=24 or clean.index.has_duplicates or (clean<=0).any():
+        return None
+    if str(clean.index[0].date())!=COVID_START or str(clean.index[-1].date())!="2020-03-23":
+        return None
+    return round(100*float((clean/clean.cummax()-1).min()),6)
+
+
+@st.cache_data(ttl=86400,show_spinner=False,max_entries=8)
+def history_missing511(symbols):
+    if not symbols:
+        return {}
+    out={}
+    try:
+        hist=yf.download(tickers=list(symbols),start=COVID_START,end=COVID_END,auto_adjust=False,
+                         interval="1d",progress=False,threads=3,timeout=6,multi_level_index=True)
+        for t in symbols:
+            out[t]=historic_drop511(get_hist_series(hist,"Close",t))
+    except Exception:
+        pass
+    return out
+
+
+def compare511(t,drop,history):
+    if t in LATER511:
+        return "미상장"
+    if history is None or drop is None:
+        return "자료 부족"
+    return "도달" if drop<=history else "미도달"
+
+
+def universe510():
+    day=pd.Timestamp.now(tz="America/New_York").date().isoformat()
+    caps,asof,saved=cap_snapshot511(day)
+    names={t:KOREAN_NAMES.get(t,t) for t in caps}
+    extras=[t for t in dict.fromkeys(["JPM","GOOGL","PEP","MCD","NKE","LULU",*SEED_CODES,"MS","DELL"]) if t not in names]
+    snap={"day":asof,"caps":caps,"saved":saved,"rows":[[n,t] for t,n in names.items()]}
+    return snap,("시총 조회 지연 · 저장한 "+asof+" 시총 기준" if saved else ""),names,extras
+
+
+def rows510(names,extras):
+    cache=board_cache510()
+    with cache["lock"]:
+        quotes=cache["quotes"].copy()
+        reports=cache["reports"].copy()
+    rows=[]
+    for i,t in enumerate(list(names)+extras,1):
+        q=quotes.get(t)
+        if not q or not 0<=age59(q["when"])<=7 or (q.get("forecast") and q["forecast"].get("saved") and age59(q["forecast"]["saved"])>7):
+            q=resolve59(t,{},None,{},None,{},None)
+        report=reports.get(t) or EPS57.get(t)
+        total,label,why,parts,notes=score59(q,report)
+        rows.append(dict(t=t,base=i,name=names.get(t,KOREAN_NAMES.get(t,t)),extra=t in extras,
+                         score=total,drop=parts[0][1],rev=parts[2][1],high=q.get("high"),price=q["price"],day=q["when"],priceText=show56(q["price"],"usd"),
+                         label=label,why=notes[0] if notes else why))
+    return rows
+
+
+def heading510(kicker,title,desc):
     st.html(FUND_STYLE)
-    st.html('<div class="f56"><div class="eyebrow">FUNDAMENTALS　/　V5.8</div><div class="h">기업 분석</div><div class="sub">한 주당 순이익과 매출이 어떻게 변했는지 확인하세요.</div></div>')
-    today=(datetime.now(timezone.utc)+timedelta(hours=9)).date().isoformat()
-    snapshot,notice,observed=daily_universe(today)
+    st.html(f'<div class="f56"><div class="eyebrow">{kicker}　/　V5.12</div><div class="h">{title}</div><div class="sub">{desc}</div></div>')
+
+
+def calc_progress(current_drop, crisis_drop):
+    if current_drop is None or crisis_drop in (None, 0):
+        return None
+    if pd.isna(current_drop) or pd.isna(crisis_drop):
+        return None
+    return round(min((current_drop / crisis_drop) * 100, 100), 1)
+
+
+def proximity_label(gap):
+    if gap is None or pd.isna(gap):
+        return "⚪ 데이터 없음"
+    if gap <= 0:
+        return "🔴 도달/초과"
+    if gap <= 3:
+        return "🟠 매우 근접"
+    if gap <= 7:
+        return "🟡 근접"
+    if gap <= 12:
+        return "🟢 조금 남음"
+    return "⚪ 아직 멂"
+
+
+def drop_band(drop):
+    if drop is None or pd.isna(drop):
+        return "⚪ 데이터 없음"
+    if drop >= 40:
+        return "🔴 40%+"
+    if drop >= 30:
+        return "🟠 30%+"
+    if drop >= 20:
+        return "🟡 20%+"
+    if drop >= 10:
+        return "🟢 10%+"
+    return "⚪ 10% 미만"
+
+
+
+# V5.12 · The timing screen uses Streamlit's original dataframe grid.
+SORT512=("시가총액순","낙폭 큰 순","매력점수순")
+
+
+def table_rows512(rows,query,order):
+    term=query.strip().casefold()
+    def sort_key(r):
+        value=r["drop"] if order==SORT512[1] else r["score"] if order==SORT512[2] else r["base"]
+        if order==SORT512[2] and value is not None:
+            value=-value
+        return (r["extra"],value is None,value or 0,r["base"])
+    records=[]
+    for position,r in enumerate(sorted(rows,key=sort_key),1):
+        if r["extra"] and not term:
+            continue
+        if term and term not in (r["name"]+" "+r["t"]).casefold():
+            continue
+        high=positive59(r.get("high"))
+        drop=max(0.,-r["drop"]) if r["drop"] is not None else None
+        crisis=-r["covid"] if r["covid"] is not None else None
+        gap=crisis-drop if None not in (drop,crisis) else None
+        near=proximity_label(gap) if gap is not None else ("⚪ 미상장" if r["status"]=="미상장" else "⚪ 자료 부족")
+        records.append({
+            "순위":str(position) if not r["extra"] else "＋",
+            "기업명":r["name"],"티커":r["t"],"현재가":r["price"],
+            "현재 하락률(%)":drop,"매력점수":r["score"],
+            "팬데믹 하락 기준(%)":crisis,"팬데믹 달성률(%)":calc_progress(drop,crisis),
+            "팬데믹 근접도":near,"52주 최고가":high,"하락 상태":drop_band(drop),
+            "팬데믹까지 남은 폭(%p)":max(0.,gap) if gap is not None else None,
+            **{f"{n}% 하락 가격":high*(1-n/100) if high else None for n in (30,35,40,45,50)},
+        })
+    return records
+
+
+size512=st.components.v2.component(
+    "timing_size_512",
+    html='<div style="width:100%;height:1px"></div>',
+    js="""
+    export default function({parentElement,setStateValue,data}) {
+      const el=parentElement.querySelector('div');
+      let narrow=data.narrow;
+      const observer=new ResizeObserver(([entry])=>{
+        const w=entry.contentRect.width;
+        if(w>0 && (w<650)!==narrow){
+          narrow=w<650;
+          setStateValue('narrow',narrow);
+        }
+      });
+      observer.observe(el);
+      return ()=>observer.disconnect();
+    }
+    """
+)
+
+
+def show_table512(rows):
+    # Bind each event to the order at the time of the click, even after a quote refresh.
+    from hashlib import sha256
+    size=size512(key="size512",data={"narrow":st.session_state.get("narrow512",False)},on_narrow_change=lambda:None)
+    compact=bool(size.narrow)
+    st.session_state.narrow512=compact
+    a,b=st.columns([1.12,1],vertical_alignment="bottom")
+    with a:
+        order=st.radio("정렬 기준",SORT512,index=0,horizontal=True,key="sort512")
+    with b:
+        term=st.text_input("종목 검색",placeholder="기업명 또는 티커",key="search512",icon=":material/search:")
+    entries=table_rows512(rows,term,order)
+    if not entries:
+        st.info("일치하는 기업이 없어요. 검색어를 지우면 전체 목록이 나옵니다.")
+        return
+    if not compact:
+        st.subheader("종목 테이블")
+    st.caption("종목을 눌러 상세 보기 · 표를 옆으로 밀어 더 보기" if compact else "종목을 누르면 표 아래에 기업 분석이 열립니다. 오른쪽으로 넘기면 하락률별 가격도 볼 수 있어요.")
+    tickers=tuple(e["티커"] for e in entries)
+    key="grid512_"+sha256(("|".join(tickers)).encode()).hexdigest()[:16]
+    key+=("_m" if compact else "_d")+str(st.session_state.get("pickid512",0))
+    def pick():
+        selection=st.session_state[key]["selection"]
+        cells=selection.get("cells",[])
+        if cells:
+            i=cells[0][0]
+            if 0<=i<len(tickers):
+                st.session_state.pickid512=st.session_state.get("pickid512",0)+1
+                st.session_state.chosen511=tickers[i]
+                st.session_state.focus511=True
+    records=pd.DataFrame(entries)
+    numeric=[c for c in records.columns if c not in ("순위","기업명","티커","팬데믹 근접도","하락 상태")]
+    records[numeric]=records[numeric].apply(pd.to_numeric,errors="coerce")
+    if compact:
+        records["팬데믹 근접도"]=records["팬데믹 근접도"].str.replace("도달/초과","도달",regex=False)
+        records["기업명"]=records["순위"]+"  "+records["기업명"]
+        first=["기업명","현재 하락률(%)","매력점수","팬데믹 근접도","팬데믹 하락 기준(%)","팬데믹 달성률(%)","현재가","티커"]
+        records=records[first+[c for c in records if c not in first and c!="순위"]]
+    col=st.column_config
+    st.dataframe(records,width="stretch",hide_index=True,placeholder="—",height=min(423,39+len(records)*35),
+        key=key,selection_mode="single-cell",on_select=pick,
+        column_config={
+            "순위":col.TextColumn("순위",width=52,pinned=True,help="검색 전 정렬 순위입니다. ＋는 상위 50개 외 추가 관찰 기업입니다."),
+            "기업명":col.TextColumn("기업명",width=105 if compact else 124,pinned=True),
+            "티커":col.TextColumn("티커",width=68),
+            "현재가":col.NumberColumn("현재가",width=85,format="$%.2f"),
+            "현재 하락률(%)":col.ProgressColumn("현재 하락률",min_value=0,max_value=100,width=96 if compact else 117,format="%.1f%%",help="52주 장중 최고가에서 하락한 폭입니다. 숫자가 클수록 많이 내렸습니다."),
+            "매력점수":col.NumberColumn("점수" if compact else "매력점수",width=57 if compact else 86,format="%d점",help="100점 만점입니다. —는 평가 보류이며 상세에서 사유를 확인할 수 있습니다."),
+            "팬데믹 하락 기준(%)":col.NumberColumn("팬데믹 기준",format="%.1f%%",width=101,help="2020년 2월 19일~3월 23일 종가 기준 최대 낙폭입니다."),
+            "팬데믹 달성률(%)":col.ProgressColumn("팬데믹 달성률",min_value=0,max_value=100,width=130,format="%.1f%%",help="현재 낙폭을 당시 최대 낙폭으로 나눈 값입니다. 도달하거나 초과하면 100%로 표시합니다."),
+            "팬데믹 근접도":col.TextColumn("팬데믹" if compact else "팬데믹 근접도",width=95 if compact else 128,help="남은 폭이 3%p 이내면 매우 근접, 7%p 이내면 근접, 12%p 이내면 조금 남음입니다."),
+            "52주 최고가":col.NumberColumn("52주 최고가",format="$%.2f",width=105),
+            "하락 상태":col.TextColumn("하락 상태",width=110),
+            "팬데믹까지 남은 폭(%p)":col.NumberColumn("팬데믹까지 남은 폭",format="%.1f%%p",width=154),
+            **{f"{n}% 하락 가격":col.NumberColumn(f"{n}%",format="$%.2f",width=95,
+                help=f"52주 최고가에서 {n}% 하락한 가격") for n in (30,35,40,45,50)},
+        })
+    st.caption("하락률은 떨어진 폭을 양수로 표시합니다. 매력점수의 —는 평가 보류입니다.")
+
+
+def screen510(watch=False):
+    if watch:
+        heading510("WATCHLIST","관심 종목","별표로 담은 기업의 낙폭과 이익 변화를 모아 봅니다.")
+    else:
+        st.html('<style>.st-key-size512{height:0!important;margin:0!important} [data-testid="stMainBlockContainer"]:has(#list512) [data-testid="stVerticalBlock"]{gap:.65rem}</style><div id="list512" style="scroll-margin-top:65px"></div>'+FUND_STYLE)
+        st.title("매수 타이밍")
+        st.caption("S&P 500 시총 상위 50개 기업 · 2020년 팬데믹 낙폭 비교")
+    snap,notice,names,extras=universe510()
+    symbols=list(names)+extras
+    cache=board_cache510()
+    update_board510(symbols)
+    rows=rows510(names,extras)
+    if watch:
+        show_board510(rows,"watch")
+        st.caption("관심 종목은 현재 브라우저에만 저장됩니다. 다른 기기와 동기화되지 않으며 현재 분석 대상만 표시됩니다.")
+        st.page_link(TIMING_PAGE,label="매수 타이밍에서 종목 찾기",icon=":material/search:")
+    else:
+        hist={**COVID_CLOSE511,**history_missing511(tuple(t for t in symbols if t not in COVID_CLOSE511 and t not in LATER511))}
+        for r in rows:
+            r["covid"]=hist.get(r["t"])
+            r["status"]=compare511(r["t"],r["drop"],r["covid"])
+        mainrows=rows[:len(names)]
+        days=sorted(set(r["day"] for r in mainrows if r["day"]))
+        period=(" ~ ".join([days[0],days[-1]]) if len(days)>1 else days[0]) if days else "확인 중"
+        ref=f'{"저장 시총" if notice else "시총 조회"} {snap["day"]}'
+        st.caption(f'{ref} · 시세 {period} (미국, 지연 가능)')
+        active=st.session_state.get("chosen511")
+        if active not in symbols:
+            active=None
+        focus=st.session_state.pop("focus511",False)
+        show_table512(rows)
+        if active:
+            r=next(row for row in rows if row["t"]==active)
+            st.divider()
+            board510(data={"rows":[{"t":active}],"mode":"one","inline":True,"focus":focus},
+                     key="star512_"+active,on_pick_change=lambda:None)
+            inline511(active,r,snap,names,extras)
+        else:
+            st.caption("🔴 도달/초과 · 🟠 매우 근접 · 🟡 근접 · 🟢 조금 남음 · ⚪ 아직 멂")
+        with st.expander("표 읽는 법과 자료 출처"):
+            if notice:
+                st.caption(notice)
+            st.markdown(f"""- **시총**은 [Slickcharts의 S&P 500 구성 종목]({CAP_URL511}) 시총을 기업 단위로 합산합니다. 알파벳의 두 종류 주식은 GOOGL로 묶습니다. 순위는 현재 정렬 기준이며 검색해도 유지됩니다.
+- **52주 고점 대비**는 최근 주가를 52주 장중 최고가와 비교합니다.
+- **팬데믹 낙폭**은 2020년 2월 19일~3월 23일 중 앞선 최고 종가에서 이후 종가까지 가장 많이 내린 비율입니다. 현재 낙폭과 기준 가격이 다릅니다. 도달 여부는 반올림 전 값으로 판단하며 바닥을 의미하지 않습니다.
+- **미상장**은 당시 아직 거래 전인 기업, **자료 부족**은 비교에 필요한 시세가 확인되지 않은 경우입니다.
+- **매력점수**는 낙폭 40점, 이익 유지 35점, 전망 변화 25점입니다. 평가 보류 사유는 해당 기업을 누르면 볼 수 있어요.
+- **주가와 실적**은 Yahoo Finance와 SEC 공시를 사용합니다. 표에는 최대 7일 이내 저장 시세가 표시됩니다. 상세 조회 시 최신 자료에 따라 점수가 달라질 수 있습니다.""")
+            if extras:
+                st.caption("추가 검색 가능 · "+" / ".join(extras))
+    with cache["lock"]:
+        busy=cache["busy"]
+        note=cache["message"]
+        seconds=max(0,int(cache["next"]-time.monotonic()))
+        checked=cache["checked"]
+    if busy:
+        st.caption(f"순차 갱신 중 · {checked}개 확인 · 다른 화면으로 이동해도 계속됩니다.")
+        if st.button("진행 상황 확인",icon=":material/sync:"):
+            st.rerun()
+    elif seconds:
+        st.caption(f"{note} 다음 전체 조회까지 약 {(seconds+59)//60}분")
+        if st.button("저장한 목록 다시 읽기",icon=":material/sync:"):
+            st.rerun()
+    elif not watch and st.button("전체 시세 순차 갱신",icon=":material/refresh:"):
+        update_board510(symbols,force=True)
+        st.rerun()
+
+
+@st.cache_data(ttl=86400,show_spinner=False,max_entries=75)
+def crisis510(symbol):
+    result=[]
+    for start,end in ((COVID_START,COVID_END),(GFC_START,GFC_END)):
+        if start==COVID_START and (symbol in COVID_CLOSE511 or symbol in LATER511):
+            result.append(COVID_CLOSE511.get(symbol))
+            continue
+        try:
+            df=yf.Ticker(symbol).history(start=start,end=end,auto_adjust=False,timeout=6)
+            p=df["Close"].dropna().sort_index()
+            if start==COVID_START:
+                result.append(historic_drop511(p))
+            elif len(p)<12 or (p.index[0].date()-datetime.fromisoformat(start).date()).days>7 or (datetime.fromisoformat(end).date()-p.index[-1].date()).days>7:
+                result.append(None)
+            else:
+                result.append(float((p/p.cummax()-1).min()*100))
+        except Exception:
+            result.append(None)
+    return result
+
+
+def crisis_panel510(t,d):
+    with st.expander("과거 위기 때의 낙폭과 하락률별 가격"):
+        if d["high"]:
+            st.caption(f'52주 장중 고점 {fmt_money(d["high"])} 기준 · 목표 매수가를 뜻하지 않습니다.')
+            st.dataframe(pd.DataFrame([{"고점 대비":f"−{n}%","해당 가격":fmt_money(d["high"]*(1-n/100))} for n in (10,15,20,25,30,35,40,45,50)]),hide_index=True,width="stretch")
+        if st.button("과거 위기 낙폭 조회",key="crisis_"+t):
+            with st.spinner("종가를 비교하고 있어요…"):
+                vals=crisis510(t)
+            for label,v in zip(("팬데믹 · 2020.02.19~03.23","금융위기 · 2007.10.09~2009.03.09"),vals):
+                st.write(label+"　"+(f"**{v:.1f}%**" if v is not None else "자료 부족"))
+            st.caption("해당 기간 종가 기준 최대 낙폭입니다. 현재 52주 장중 고점 대비 하락률과는 기준이 다릅니다.")
+        links=build_external_links(t)
+        st.markdown("　·　".join(f"[{k}]({v})" for k,v in links.items()))
+
+
+def dividend_board510():
+    heading510("DIVIDEND INCOME","배당 분석","평소보다 배당률이 높은 기업을 찾고, 같은 금액을 투자했을 때의 배당금을 비교하세요.")
+    amount=st.number_input("가정 투자금 (만원)",min_value=1,max_value=10000000,value=st.session_state.get("budget510",1000),step=100,key="amount_enter510")
+    st.session_state["budget510"]=amount
+    with st.expander("배당 성장 연수와 업종 필터"):
+        years=st.slider("최소 연속 배당 성장 연수",25,65,25)
+        sectors=st.multiselect("업종",sorted({i["sector"] for i in DIVIDEND_ARISTOCRATS}))
+    with st.spinner("배당 내역과 5년 평균을 확인하고 있어요…"):
+        df,*_=load_dividend_data(DIVIDEND_ARISTOCRATS)
+    rows=[]
+    for i,r in df.iterrows():
+        if r["연속 배당성장 연수"]<years or (sectors and r["섹터"] not in sectors):
+            continue
+        t=r["티커"]
+        y=number56(r["현재 배당률(%)"])
+        rows.append({"t":t,"name":KOREAN_NAMES.get(t,r["기업명"]),"alt":r["기업명"],"base":int(i)+1,
+           "yield":y,"avg":number56(r["5년 평균 배당률(%)"]),"gap":number56(r["배당률 갭(%p)"]),
+           "years":int(r["연속 배당성장 연수"]),"price":number56(r["현재가"]),
+           "income":round(amount*100*y) if y is not None else None})
+    st.caption(f"{amount:,}만원을 투자했을 때의 세전 연 배당금 추정치입니다. 최근 12개월 배당률을 적용하며 환율 변동과 수수료는 제외합니다.")
+    if not rows:
+        st.info("필터에 해당하는 기업이 없어요.")
+    else:
+        if not any(r["yield"] is not None for r in rows):
+            st.warning("배당 자료를 불러오지 못했어요. 잠시 후 다시 조회해주세요.")
+        show_board510(rows,"div")
+    st.caption("평균 대비는 현재 배당률에서 최근 5년 월말 배당률 평균을 뺀 값입니다. 배당금이 줄어들 위험도 확인하세요.")
+    if st.button("배당 자료 다시 조회",icon=":material/refresh:"):
+        load_dividend_data.clear()
+        st.rerun()
+
+
+
+def fundamentals56():
+    snapshot,notice,names,extras=universe510()
+    via=st.query_params.get("via","timing")
+    wanted=st.query_params.get("ticker","")
+    choices=list(names)+extras
+    if via=="div" and wanted in {i["ticker"] for i in DIVIDEND_ARISTOCRATS}:
+        if st.button("배당 상세로 돌아가기",icon=":material/arrow_back:"):
+            st.switch_page(DIV_DETAIL,query_params={"ticker":wanted})
+    elif via=="watch":
+        st.page_link(WATCH_PAGE,label="관심 종목으로 돌아가기",icon=":material/arrow_back:")
+    else:
+        st.page_link(TIMING_PAGE,label="매수 타이밍 목록",icon=":material/arrow_back:")
+    if wanted and wanted not in choices:
+        st.info("현재 분석 대상에 없는 종목입니다. 목록에서 다시 선택해주세요.")
+        return
     if notice:
         st.caption(notice)
-    names={**KOREAN_NAMES,**{code:name for name,code in snapshot["rows"]}}
-    choices=[code for _,code in snapshot["rows"]]
-    def title(t):
-        return f"{names.get(t,t)}  ·  {t}"
-    main=st.selectbox("분석 기업 · S&P 500 상위 50개",choices,format_func=title,
-                      index=choices.index("AAPL") if "AAPL" in choices else 0,key="company56_main")
+    main=wanted or ("AAPL" if "AAPL" in choices else choices[0])
+    heading510("FUNDAMENTALS",escape(names.get(main,KOREAN_NAMES.get(main,main)))+" · "+escape(main),"기업 분석 · 최근 실적과 전망을 살펴보세요.")
+    show_board510([{"t":main}],"one")
+    other=st.selectbox("다른 기업 검색",choices,index=None,placeholder="다른 기업 검색",format_func=lambda t:f"{names.get(t,KOREAN_NAMES.get(t,t))}  ·  {t}",label_visibility="collapsed",key="jump510_"+main)
+    if other and other!=main:
+        st.switch_page(COMPANY_PAGE,query_params={"ticker":other,"via":"watch" if via=="watch" else "timing"})
+    render_full511(main,snapshot)
+
+
+def inline511(main,row,snapshot,names,extras):
+    st.subheader(f'{row["name"]} ({main}) 상세')
+    drop=row["drop"]
+    old=row["covid"]
+    if drop is not None and old is not None:
+        diff=abs(drop)-abs(old)
+        if abs(diff)<.05:
+            msg="두 낙폭의 차이가 0.05%p 미만입니다."
+        else:
+            msg=f'현재 낙폭이 {abs(diff):.1f}%p 더 {"큽니다" if diff>0 else "작습니다"}.'
+        st.caption(f'고점 대비 {drop:.1f}% · 팬데믹 {old:.1f}% · {msg}')
+    elif row["status"]=="미상장":
+        st.caption("팬데믹 비교 기간 이후 상장한 기업입니다.")
+    else:
+        st.caption("낙폭을 비교할 자료가 부족합니다.")
+    choices=list(names)+extras
+    def change():
+        new=st.session_state.get("jump511")
+        if new in choices:
+            st.session_state.chosen511=new
+            st.session_state.focus511=True
+        st.session_state.jump511=None
+    st.selectbox("다른 기업 선택",choices,index=None,placeholder="다른 기업 선택",format_func=lambda t:f"{names.get(t,KOREAN_NAMES.get(t,t))} · {t}",label_visibility="collapsed",key="jump511",on_change=change)
+    render_full511(main,snapshot,row)
+
+
+def render_full511(main,snapshot,previous=None):
     peer_line57(main)
     with st.spinner(f"{main} 재무제표를 확인하고 있어요…"):
-        data=company56(main)
-    primary56(data)
+        data=company59(main)
+    primary56(data,previous)
+    crisis_panel510(main,data)
     with st.expander("연도별 수치와 재무 상태"):
         if data["annual"]:
             columns=metrics56(data)+([("equity","보통주 자본","cash")] if data["financial"] else [("operating","영업이익","cash"),("debt","총차입금","cash")])
@@ -2821,32 +3126,38 @@ def fundamentals56():
         else:
             st.info("조회된 연간 자료가 없습니다.")
     with st.expander("지표 읽는 법과 출처"):
-        st.markdown("""- **EPS**는 주식 한 주당 순이익입니다. 위쪽의 최근 12개월 EPS는 시세 제공처의 집계치입니다. 연간 EPS는 기업의 회계연도 기준이라 기간이 다를 수 있습니다.
+        st.markdown("""- **EPS**는 주식 한 주당 순이익입니다. 최근 12개월 EPS는 시세 제공처의 집계치이며, 누락되면 동일 시점의 주가를 양수 PER로 나눠 복원하고 표시합니다. 연간 EPS는 기업의 회계연도 기준이라 기간이 다를 수 있습니다.
 - **연간 희석 EPS**는 잠재 주식의 희석 효과까지 반영합니다. 주식분할 등의 영향을 줄이기 위해 한 보고서에 실린 3개년 수치를 사용합니다. 연차보고서 제출 이후의 분할은 반영되지 않을 수 있습니다.
 - **FY2027(E)**는 해당 기업의 2027 회계연도에 대한 애널리스트 EPS 평균 추정치입니다. 회계연도가 확인되지 않으면 빈칸으로 두고, 2027년 실적이 공시 자료에 반영되면 추정 칸을 숨깁니다.
 - **FY**는 기업이 표시한 회계연도입니다. 첫해는 기준 연도이며, 이익이 음수인 구간은 증감률 대신 흑자·적자 변화를 표시합니다.
 - **경쟁사**는 사업 일부가 겹치는 기업의 티커 예시입니다.
 - **PER**은 주가가 최근 12개월 EPS의 몇 배인지 보여줍니다.
-- **PBR**은 주가를 주당 순자산과 비교한 값입니다.
+- **PBR**은 주가를 주당 순자산과 비교한 값입니다. 주당 순자산이 누락되면 최근 분기 보통주 자본을 같은 분기의 보통주 수로 나눕니다. 순자산이 0 이하이거나 종류주 기준이 불명확하면 표시하지 않습니다.
 - **영업이익률**은 매출에서 영업이익이 차지하는 비율입니다.
 - **잉여현금흐름**은 영업활동으로 벌어들인 현금에서 설비 등에 투자한 금액을 뺀 값입니다.
 - **보통주 ROE**는 보통주 귀속 순이익을 기초와 기말의 평균 보통주 자본으로 나눠 계산합니다.
 - **—**는 자료가 부족하거나 비교하기 어려운 경우입니다. 전년 대비 변화는 직전 회계연도와 비교합니다.""")
-        st.caption(f'50개 기업 선정일 {snapshot["day"]} · 시세와 일반 실적은 최대 1시간, SEC 자료는 최대 하루 동안 보관합니다. 비자와 버크셔 해서웨이는 종류별 공시를 확인해 저장한 값입니다.')
+        st.caption(f'시총 자료 조회일 {snapshot["day"]} · 조회 시세는 약 30분, 연간 재무제표는 1시간, SEC 공시는 하루 동안 보관합니다. 시세 조회가 불완전하면 3분 뒤 다시 조회할 수 있습니다. 정상 조회한 시세와 추정치는 서버에 종목별로 임시 보관하며 미국 기준 7일 이내 값만 사용합니다. 비자와 버크셔 해서웨이는 종류별 공시를 확인해 저장한 값입니다.')
         st.markdown(f"[{main} 재무제표 · Yahoo Finance](https://finance.yahoo.com/quote/{main}/financials/)")
     if st.button("기업 자료 다시 조회",icon=":material/refresh:"):
         company56.clear(main)
+        st.session_state.focus511=True
         load_eps57.clear(main)
-        forecast58.clear(main)
+        quote59.clear(main)
+        good_quote59.clear(main)
         st.rerun()
 
 
-nav = st.navigation([
-    st.Page(market_home, title="시장 현황", icon=":material/dashboard:", default=True),
-    st.Page(fundamentals56, title="기업 분석", icon=":material/analytics:", url_path="company"),
-    st.Page(render_timing_page, title="매수 타이밍", icon=":material/monitoring:", url_path="timing"),
-    st.Page(render_timing_cards_page, title="종목 카드", icon=":material/grid_view:", url_path="cards"),
-    st.Page(render_dividend_page, title="배당 분석", icon=":material/payments:", url_path="dividends"),
-])
+def watch510():
+    screen510(True)
+
+
+MARKET_PAGE=st.Page(market_home,title="시장 현황",icon=":material/dashboard:",default=True)
+TIMING_PAGE=st.Page(screen510,title="매수 타이밍",icon=":material/monitoring:",url_path="timing")
+WATCH_PAGE=st.Page(watch510,title="관심 종목",icon=":material/star_outline:",url_path="cards")
+DIV_PAGE=st.Page(dividend_board510,title="배당 분석",icon=":material/payments:",url_path="dividends")
+COMPANY_PAGE=st.Page(fundamentals56,title="기업 분석",url_path="company",visibility="hidden")
+DIV_DETAIL=st.Page(dividend_detail510,title="배당 상세",url_path="income",visibility="hidden")
+nav=st.navigation([MARKET_PAGE,TIMING_PAGE,WATCH_PAGE,DIV_PAGE,COMPANY_PAGE,DIV_DETAIL])
 st.html(STYLE)
 nav.run()
