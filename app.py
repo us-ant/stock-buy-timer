@@ -8,7 +8,7 @@ import streamlit as st
 import yfinance as yf
 
 st.set_page_config(
-    page_title="투자 도우미 · V5.23",
+    page_title="투자 도우미 · V5.24",
     layout="wide",
     initial_sidebar_state="auto",
 )
@@ -1597,7 +1597,7 @@ def market_home():
     dates = {data[sym]["day"] for sym,_,_ in indices if sym in data}
     alert = '<div class="sub" style="margin-bottom:10px">지수별 기준일이 다릅니다. 카드 상단의 날짜를 확인하세요.</div>' if len(dates)>1 else ""
     st.html(f"""<div class="vfive">
-    <div class="head"><div><div class="kicker">US MARKETS　/　V5.23</div>
+    <div class="head"><div><div class="kicker">US MARKETS　/　V5.24</div>
     <div class="title">미국 시장 한눈에</div></div>
     <div class="sub">최근 최대 60거래일 추이<span class="long-note"> · 상단은 전일 대비 · 하단은 해당 시점부터의 변동</span><span class="short-note"> · 등락은 전일 대비</span></div></div>
     {alert}<div class="grid indices">{index_cards}</div>
@@ -1611,7 +1611,7 @@ def market_home():
         st.rerun()
 
 
-# V5.23 — 선택 기업의 주당순이익과 실적을 보여준다.
+# V5.24 — 선택 기업의 주당순이익과 실적을 보여준다.
 import math
 
 FUND_STYLE = """
@@ -2229,7 +2229,7 @@ def estimate58(symbol, trends):
 
 
 
-# V5.23. Saved values are a dated recovery copy, never interpreted as live data.
+# V5.24. Saved values are a dated recovery copy, never interpreted as live data.
 # Last US close, TTM EPS, book value per share, 52-week high if verified,
 # FY2027 estimate, analyst count, period end, estimate 90 days earlier, FY26->27 change.
 SAVED_DAY59 = "2026-12-16"
@@ -2977,7 +2977,7 @@ def update_board510(symbols,force=False):
     Thread(target=run,daemon=True,name="market-quote-refresh").start()
 
 
-# V5.23. Values in USD by company, independent of SPY's free-float weights.
+# V5.24. Values in USD by company, independent of SPY's free-float weights.
 CAP_URL511="https://www.slickcharts.com/sp500"
 CAP_DAY511="2026-12-19"
 CAP_MAP516={
@@ -4243,7 +4243,7 @@ def rows510(names,extras):
 
 def heading510(kicker,title,desc):
     st.html(FUND_STYLE)
-    st.html(f'<div class="f56"><div class="eyebrow">{kicker}　/　V5.23</div><div class="h">{title}</div><div class="sub">{desc}</div></div>')
+    st.html(f'<div class="f56"><div class="eyebrow">{kicker}　/　V5.24</div><div class="h">{title}</div><div class="sub">{desc}</div></div>')
 
 
 # One comparison price per row. Keep the underlying high and the detailed ladder
@@ -4790,8 +4790,10 @@ def fundamentals56():
     snapshot,notice,names,extras=universe510()
     via=st.query_params.get("via","timing")
     wanted=st.query_params.get("ticker","")
-    choices=list(names)+extras
-    if via=="div" and wanted in {i["ticker"] for i in ALL515}:
+    choices=list(dict.fromkeys([*names,*extras,*GROUP524]))
+    if via in ("ranking","insiders"):
+        st.page_link(INSIDE_PAGE,label="← 내부자 매수",query_params={"ticker":wanted} if via=="insiders" else {})
+    elif via=="div" and wanted in {i["ticker"] for i in ALL515}:
         if st.button("배당 상세로 돌아가기"):
             st.switch_page(DIV_DETAIL,query_params={"ticker":wanted})
     else:
@@ -5070,15 +5072,15 @@ from urllib.error import HTTPError
 def sec_gate523():
     return Lock(),dict(next=0.)
 
-def sec_bytes523(url,limit):
-    lock,gate=sec_gate523()
+def sec_bytes523(url,limit,shared=None):
+    lock,gate=shared or sec_gate523()
     with lock:
         delay=gate["next"]-time.monotonic()
         if delay>1.5:
             raise OSError("SEC 요청 대기 중")
         if delay>0:
             time.sleep(delay)
-        agent=os.getenv("SEC_USER_AGENT") or "StockBuyTimer/5.23 (https://stock-buy-timer-us-ant.streamlit.app/)"
+        agent=os.getenv("SEC_USER_AGENT") or "StockBuyTimer/5.24 (https://stock-buy-timer-us-ant.streamlit.app/)"
         req=Request(url,headers={"User-Agent":agent,"Accept":"application/json, application/xml, text/xml, */*"})
         gate["next"]=time.monotonic()+.27
     # Reserve the request start under the shared lock. A slow download
@@ -5292,6 +5294,9 @@ def form523(raw,ticker,cik,filed,link):
              first=value(root,"dateOfOriginalSubmission"),period=value(root,"periodOfReport"))
     for person in owners:
         doc["people"].add(value(person,"reportingOwnerId/rptOwnerCik") or value(person,"reportingOwnerId/rptOwnerName"))
+    if code=="4" and not any(value(x,"transactionCoding/transactionCode")=="P"
+                             for x in root.findall("./nonDerivativeTable/nonDerivativeTransaction")):
+        return doc
     if len(owners)!=1:
         doc["review"]="공동 신고 또는 신고인 확인 필요"
         return doc
@@ -5305,7 +5310,15 @@ def form523(raw,ticker,cik,filed,link):
     if not name or stock!=norm(ticker):
         doc["review"]="신고인·주식 종류 확인 필요"
         return doc
+    remarks=value(root,"remarks")
+    if title.lower().startswith("see remark") and 0<len(remarks)<130:
+        title=remarks
     role=role523(title,director)
+    # Code P can also describe a private substitution across trusts.
+    footnotes=" ".join(" ".join(f.itertext()) for f in root.findall("./footnotes/footnote"))
+    if re.search(r"substitut(?:e|ion of) (?:assets|property)|power of substitution|exchange of assets of equivalent value",footnotes,re.I):
+        doc["review"]="신탁 자산 교환 등 별도 검토"
+        return doc
     for row in root.findall("./nonDerivativeTable/nonDerivativeTransaction"):
         if value(row,"transactionCoding/transactionCode")!="P" or value(row,"transactionAmounts/transactionAcquiredDisposedCode/value")!="A":
             continue
@@ -5325,12 +5338,16 @@ def form523(raw,ticker,cik,filed,link):
             continue
         doc["rows"].append(dict(t=ticker,name=name,title=title,role=role,own=own,day=day,filed=filed,
             shares=shares,price=price,amount=shares*price,security=security,link=link,
+            nature=value(row,"ownershipNature/natureOfOwnership/value")[:110],
             plan=yes(value(root,"aff10b5One")),owner=next(iter(doc["people"]))))
     return doc
 
 @st.cache_data(ttl=1800,max_entries=150,show_spinner=False)
 def filings523(cik):
     data=sec57(f"https://data.sec.gov/submissions/CIK{cik:010d}.json",6000000)
+    return parse_list524(data,cik)
+
+def parse_list524(data,cik):
     if int(data["cik"])!=cik:
         raise ValueError("CIK 불일치")
     recent=data["filings"]["recent"]
@@ -5344,11 +5361,14 @@ def filings523(cik):
 
 @st.cache_data(ttl=86400,max_entries=1200,show_spinner=False)
 def read523(t,cik,day,accession,filename):
+    raw=sec_bytes523(xml_url524(cik,accession,filename),1200000)
+    return unpack524(pack524(raw,t,cik,day,accession))
+
+def xml_url524(cik,accession,filename):
     name=filename.rsplit("/",1)[-1]
     if not re.fullmatch(r"\d{10}-\d\d-\d{6}",accession) or not re.fullmatch(r"[\w.-]+\.xml",name,re.I):
         raise ValueError("공시 경로 확인 필요")
-    base=f"https://www.sec.gov/Archives/edgar/data/{cik}/{accession.replace('-','')}/"
-    return form523(sec_bytes523(base+name,1200000),t,cik,day,base+accession+"-index.html")
+    return f"https://www.sec.gov/Archives/edgar/data/{cik}/{accession.replace('-','')}/{name}"
 
 def reconcile523(docs,cut):
     # An amendment can correct a price, delete a trade, or supply only a partial
@@ -5371,13 +5391,369 @@ def cik523(t):
         return int(EPS57[t][0])
     return int(ticker_map57()[t])
 
-CAT_DOCS523={'0001104659-26-132719': ('2026-11-30', []), '0001104659-26-132718': ('2026-11-30', []), '0001104659-26-132717': ('2026-11-30', []), '0001104659-26-127088': ('2026-11-13', [{'t': 'CAT', 'name': 'MacLennan David', 'title': '', 'role': '이사', 'own': 'D', 'day': '2026-11-12', 'filed': '2026-11-13', 'shares': 350.0, 'price': 596.1, 'amount': 208635.0, 'security': 'Common Stock', 'link': 'https://www.sec.gov/Archives/edgar/data/18230/000110465926127088/0001104659-26-127088-index.html', 'plan': False, 'owner': '0001498535'}]), '0001104659-26-121809': ('2026-11-03', [{'t': 'CAT', 'name': 'Fish James C Jr', 'title': '', 'role': '이사', 'own': 'D', 'day': '2026-11-02', 'filed': '2026-11-03', 'shares': 1000.0, 'price': 620.39, 'amount': 620390.0, 'security': 'Common Stock', 'link': 'https://www.sec.gov/Archives/edgar/data/18230/000110465926121809/0001104659-26-121809-index.html', 'plan': False, 'owner': '0001523568'}]), '0001104659-26-119134': ('2026-10-27', []), '0001104659-26-119132': ('2026-10-27', []), '0001104659-26-119131': ('2026-10-27', []), '0001104659-26-112893': ('2026-10-01', []), '0001104659-26-112891': ('2026-10-01', []), '0001104659-26-111315': ('2026-09-28', []), '0001104659-26-111313': ('2026-09-28', []), '0001104659-26-111312': ('2026-09-28', [])}
+# 90-day Form 4 index. The dated boot snapshot contains public SEC data only.
+# Each filing is keyed by immutable accession. Empty JSON objects are checked
+# non-purchases. A missing entry is never treated as a negative result.
+import zlib
+from base64 import b64decode
+from concurrent.futures import ThreadPoolExecutor
 
-def saved_cat523(cut):
-    group=[rows for filed,rows in CAT_DOCS523.values() if filed>=cut]
-    return dict(t="CAT",rows=[r for rows in group for r in rows if r["day"]>=cut],manual=[],
-        read=len(group),total=len(group),notes=[],stamp="2026-12-20 저장본",
-        url="https://www.sec.gov/edgar/browse/?CIK=18230&owner=include")
+GROUP524=tuple(dict.fromkeys([*CAP_BASE511,"PEP","MCD","BRO","MKC","NKE","LULU"]))
+BOOT524=(
+    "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"
+)
+FILE524=SNAPSHOT_PATH.parent/"insiders_524.json"
+
+def filing_url524(cik,acc):
+    return f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc.replace('-','')}/{acc}-index.html"
+
+def pack524(raw,t,cik,day,acc):
+    # Company submissions also list forms filed as a shareholder of another issuer.
+    if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
+        raise ValueError("지원하지 않는 문서")
+    root=ET.fromstring(raw)
+    if root.tag=="ownershipDocument" and int(root.findtext('issuer/issuerCik'))!=cik:
+        return {}
+    d=form523(raw,t,cik,day,filing_url524(cik,acc))
+    if not (d["rows"] or d["review"] or d["amend"]):
+        return {}
+    d["people"]=sorted(d["people"])
+    return d
+
+def unpack524(d):
+    return dict(d,people=set(d["people"])) if d else None
+
+def make_record524(t,old,cut,gate):
+    cik=cik523(t)
+    data=json.loads(sec_bytes523(f"https://data.sec.gov/submissions/CIK{cik:010d}.json",6000000,gate))
+    forms,first,older,stamp=parse_list524(data,cik)
+    files=[f for f in forms if f[0]>=cut]
+    cache=old.get("docs",{})
+    docs={a:cache[a] for _,a,_,_ in files if a in cache}
+    fails=0
+    for day,acc,name,kind in files:
+        if acc in docs:
+            continue
+        try:
+            url=xml_url524(cik,acc,name)
+            docs[acc]=pack524(sec_bytes523(url,1200000,gate),t,cik,day,acc)
+            fails=0
+        except Exception:
+            fails+=1
+            if fails>=3 or gate[1]["next"]-time.monotonic()>1.5:
+                break
+    return dict(stamp=stamp,cut=cut,limited=bool(older and first>cut),files=files,docs=docs)
+
+def summary524(rec,cut):
+    files=[f for f in rec.get("files",[]) if f[0]>=cut]
+    data=rec.get("docs",{})
+    missed=[f for f in files if f[1] not in data]
+    docs=[unpack524(data[a]) for _,a,_,_ in files if data.get(a)]
+    rows,manual=reconcile523(docs,cut)
+    if any(f[3]=="4/A" for f in missed):
+        rows=[] # Unknown corrections can invalidate even a previously filed purchase.
+    return rows,manual,len(files)-len(missed),len(files),bool(missed or rec.get("limited") or rec.get("cut","9999")>cut)
+
+@st.cache_resource
+def pool524():
+    records=json.loads(zlib.decompress(b64decode(BOOT524)))
+    try:
+        disk=json.loads(FILE524.read_text(encoding="utf-8"))
+        for t in GROUP524:
+            if t in disk and disk[t]["stamp"]>records.get(t,{}).get("stamp",""):
+                summary524(disk[t],disk[t]["cut"])
+                records[t]=disk[t]
+    except (ValueError,OSError,KeyError,TypeError,AttributeError):
+        pass
+    return dict(records=records,lock=Lock(),busy=False,done=0,errors=set(),retry=0)
+
+def collect524(cut):
+    pool=pool524()
+    gate=sec_gate523()
+    with pool["lock"]:
+        if pool["busy"] or pool["retry"]>time.monotonic():
+            return pool
+        now=datetime.now(timezone.utc)
+        def due(t):
+            rec=pool["records"].get(t)
+            if not rec or rec["cut"]>cut:
+                return True
+            wait=1800 if len(rec["docs"])<len(rec["files"]) else 6*3600
+            return (now-datetime.fromisoformat(rec["stamp"])).total_seconds()>=wait
+        todo=[t for t in GROUP524 if due(t)]
+        if not todo:
+            return pool
+        pool.update(busy=True,done=0,count=len(todo),errors=set())
+    # Only public data is shared. The worker never reads Streamlit session state.
+    def update(t):
+        try:
+            result=make_record524(t,pool["records"].get(t,{}),cut,gate)
+            with pool["lock"]:
+                pool["records"][t]=result
+        except Exception:
+            with pool["lock"]:
+                pool["errors"].add(t)
+        finally:
+            with pool["lock"]:
+                pool["done"]+=1
+    def run():
+        try:
+            with ThreadPoolExecutor(max_workers=3) as ex:
+                list(ex.map(update,todo))
+            FILE524.parent.mkdir(parents=True,exist_ok=True)
+            with NamedTemporaryFile("w",encoding="utf-8",dir=FILE524.parent,delete=False) as f:
+                json.dump(pool["records"],f,ensure_ascii=False)
+            os.replace(f.name,FILE524)
+        except OSError:
+            pass # Ephemeral or read-only hosting still has a shared memory cache.
+        finally:
+            with pool["lock"]:
+                pool.update(busy=False,retry=time.monotonic()+1800)
+    Thread(target=run,name="sec-insider-refresh",daemon=True).start()
+    return pool
+
+def ranks524(records,cut,exec_only,direct,latest):
+    totals={}
+    checks={}
+    for t in GROUP524:
+        rec=records.get(t)
+        if not rec:
+            continue
+        rows,manual,n,total,limited=summary524(rec,cut)
+        checks[t]=(n,total,limited,manual)
+        for r in rows:
+            if r["plan"] or (direct and r["own"]!="D") or (exec_only and r["role"] not in ("CEO","CFO")):
+                continue
+            totals.setdefault(t,[]).append(r)
+    ranks=[]
+    for t,rows in totals.items():
+        rows.sort(key=lambda r:(r["day"],r["amount"]),reverse=True)
+        ranks.append((t,sum(r["amount"] for r in rows),rows[0]["day"],rows))
+    ranks.sort(key=lambda r:(r[2],r[1]) if latest else (r[1],r[2]),reverse=True)
+    return ranks,checks
+
+def board524(pool,cut,today,exec_only,direct,latest,watch):
+    with pool["lock"]:
+        records=pool["records"].copy()
+        busy=pool["busy"]
+        errors=set(pool["errors"])
+        done=pool["done"]
+        count=pool.get("count",0)
+    if watch and not busy:
+        st.rerun()
+    ranks,checks=ranks524(records,cut,exec_only,direct,latest)
+    n=sum(c[0] for c in checks.values())
+    total=sum(c[1] for c in checks.values())
+    missing=[t for t in GROUP524 if t not in checks or checks[t][2]]
+    stamps=[pd.Timestamp(v["stamp"]).tz_convert("Asia/Seoul") for v in records.values()]
+    if busy:
+        st.caption(f"새 공시 확인 중 · {done}/{count}개사　기존 결과부터 보여드려요.")
+    if stamps:
+        a,b=min(stamps).strftime("%m/%d %H:%M"),max(stamps).strftime("%m/%d %H:%M")
+        st.caption(f"{len(ranks)} / {len(GROUP524)}개사 매수　·　최근 확인 {b} KST")
+    if missing or errors:
+        st.warning(f"확인 중이거나 갱신이 지연된 기업 {len(set(missing)|errors)}곳이 있어요. 확인된 내역만 합산했어요.")
+
+    if exec_only and len(ranks)==1:
+        st.caption("이사의 매수도 보려면 ‘임원·이사 전체’를 선택하세요.")
+    if not ranks:
+        st.info("확인한 공시 중 조건에 맞는 거래가 없어요. 직책이나 직접 보유 필터를 바꿔 보세요.")
+    for i,(t,amount,last,rows) in enumerate(ranks,1):
+        name=KOREAN_NAMES.get(t,NAMES516.get(t,t))
+        people=len({r["owner"] for r in rows})
+        roles=" · ".join(dict.fromkeys(r["role"] for r in rows))
+        modes={"D":"직접","I":"간접"}
+        kind="·".join(modes[k] for k in sorted({r["own"] for r in rows}))
+        who=escape(rows[0]['name']) if people==1 else f"{people}명"
+        with st.container(border=True):
+            st.html(f"""<div class="f56"><div class="band"><b>{i}. {escape(name)} · {t}</b>
+              <b style="font-size:19px;color:{ink517(80)}">≈ ${amount:,.0f}</b></div>
+              <div class="sub" style="margin-top:7px">{roles} · {who}</div><div class="sub">{kind} 보유 · 최근 매수 {last}</div></div>""")
+            with st.expander(f"거래 {len(rows)}건 · 매수 단가와 공시"):
+                for r in rows:
+                    inside_card523(r)
+                st.page_link(COMPANY_PAGE,label=f"{t} 기업 분석 보기 →",query_params={"ticker":t,"via":"ranking"})
+    st.caption(("직접 보유만" if direct else "가족 신탁 등 간접 보유 포함")+" · 사전 거래계획 표시 공시 제외")
+    with st.expander(f"대상 기업과 조회 범위 · {n:,}/{total:,}건 확인"):
+        if stamps:
+            st.caption(f"미국 날짜 {cut} ~ {today} · 목록 확인 {a} ~ {b} KST")
+        st.caption(f"{CAP_DAY511} 저장 시총 상위 50개사와 추가 6개사 · 미국 날짜 기준 최근 90일, 공시와 거래 모두 기간 내인 건만 합산해요.")
+        st.write(" · ".join(GROUP524))
+        st.caption("앱에서 순위 화면을 열 때 6시간 이상 지난 공시 목록을 갱신해요. 서버가 쉬는 동안에는 수집하지 않아요. 정정 공시와 관련 원본, 공동 신고 및 감지된 신탁 자산 교환은 자동 합계에서 보류해요.")
+        if missing:
+            st.write("일부 미확인　"+" · ".join(missing))
+        if errors:
+            st.write("갱신 실패 · 이전 자료가 있으면 유지　"+" · ".join(sorted(errors)))
+        for t in GROUP524:
+            if t in checks:
+                for day,url,reason in checks[t][3]:
+                    st.markdown(f"[{t} · {day} · {reason}]({url})")
+
+def ranking524():
+    today=pd.Timestamp.now(tz="America/New_York").date()
+    cut=(today-timedelta(days=89)).isoformat()
+    pool=collect524(cut)
+    st.markdown("**최근 90일**　·　시총 상위 50개사 + 추가 6개사")
+    role=st.radio("직책",["CEO·CFO","임원·이사 전체"],horizontal=True,label_visibility="collapsed",key="arole524")
+    direct=st.checkbox("직접 보유만",value=False,key="adirect524")
+    sort=st.radio("정렬",["매수액순","최근 매수순"],horizontal=True,label_visibility="collapsed",key="asort524")
+    watch=pool["busy"]
+    view=st.fragment(run_every=8 if watch else None)(board524)
+    view(pool,cut,today,role=="CEO·CFO",direct,sort=="최근 매수순",watch)
 
 def scan523(t,cut,limit=24):
     result=dict(t=t,rows=[],manual=[],read=0,total=0,notes=[],stamp="",url=f"https://www.sec.gov/edgar/browse/?CIK={t}&owner=include")
@@ -5394,23 +5770,31 @@ def scan523(t,cut,limit=24):
     if (older and first>cut) or len(files)>limit:
         result["notes"].append("일부 기간만 조회 · 최근 공시 우선")
     docs=[]
+    pool=pool524()
+    with pool["lock"]:
+        saved=pool["records"].get(t,{}).get("docs",{})
+    unknown_change=any(f[3]=="4/A" for f in files[limit:])
     start=time.monotonic()
     for day,acc,name,kind in files[:limit]:
-        if time.monotonic()-start>22:
-            break
         try:
-            if t=="CAT" and acc in CAT_DOCS523 and not any(f[3]=="4/A" for f in files):
-                doc=dict(amend=False,filed=day,rows=CAT_DOCS523[acc][1],review="",people=set(),period="",first="",url="")
-            else:
+            if acc in saved:
+                doc=unpack524(saved[acc])
+            elif time.monotonic()-start<=22:
                 doc=read523(t,cik,day,acc,name)
-            docs.append(doc)
-        except Exception as err:
-            if isinstance(err,(OSError,TimeoutError)) and getattr(err,"code",None)!=404:
-                break
-    result["read"]=len(docs)
-    if len(docs)<min(limit,len(files)):
+            else:
+                raise TimeoutError()
+            if doc:
+                docs.append(doc)
+            result["read"]+=1
+        except Exception:
+            if kind=="4/A":
+                unknown_change=True
+    if result["read"]<min(limit,len(files)):
         result["notes"].append("미확인 원문 있음")
     result["rows"],result["manual"]=reconcile523(docs,cut)
+    if unknown_change:
+        result["rows"]=[]
+        result["notes"].append("미확인 정정 공시 · 집계 보류")
     if result["manual"]:
         result["notes"].append("별도 검토 "+str(len(result["manual"]))+"건")
     return result
@@ -5420,6 +5804,8 @@ def inside_card523(r):
     qty=f'{r["shares"]:,.4f}'.rstrip("0").rstrip(".")
     unit=f'{r["price"]:,.5f}'.rstrip("0").rstrip(".")
     tags="직접 보유" if r["own"]=="D" else "간접 보유"
+    if r.get("nature") and r["own"]=="I":
+        tags+=" ("+escape(r["nature"])+")"
     if r["plan"]:
         tags+=" · 10b5-1 표시 공시"
     with st.container(border=True):
@@ -5431,28 +5817,66 @@ def inside_card523(r):
           <div class="sub">거래 {r['day']}　·　공시 {r['filed']}</div></div>""")
         st.markdown(f"[SEC 원문 ↗]({r['link']})")
 
-def insiders523():
-    heading510("INSIDER BUYING","내부자 매수","미국 SEC Form 4 · CEO, CFO 등 임원과 이사의 보통주 매수 내역을 확인해요.")
+def guide524():
     with st.expander("어떤 거래를 보여주나요?"):
         st.markdown("""**매수의 의미**　비파생 보통주의 유상 매수(P, 취득 A)를 봐요. 공개시장과 사적 매수가 모두 포함돼요. 매수 동기와 저평가 여부는 공시만으로 판단할 수 없어요.
 
-**제외**　보상주식, 옵션 행사, 증여, 매도, 임원·이사가 아닌 대주주 단독 신고는 제외해요. 정정 공시와 연결된 원본, 공동 신고는 별도 검토로 보냅니다.
+**제외**　보상주식, 옵션 행사, 증여, 매도, 임원·이사가 아닌 대주주 단독 신고는 제외해요. 각주에서 신탁 자산 교환 표현을 감지하면 합계를 보류해요. 정정 공시와 연결된 원본, 공동 신고는 별도 검토로 보냅니다.
 
 **읽는 법**　매수액은 공시 수량 × 단가예요. 평균 단가는 실제 총액과 차이가 날 수 있어요. 직접 보유도 개인 현금으로 산 거래인지 원문 각주를 확인하세요. 10b5-1 표시는 사전 거래계획 관련 공시 단위의 표시예요. 표시가 없다고 즉흥 매수를 뜻하지 않아요.
 
-**범위**　미국 날짜 기준으로 선택 기간에 거래하고 공시한 내역 중 기업당 최근 24개 Form 4·4/A를 읽어요. 공시 목록은 최대 30분, 원문은 하루 동안 저장해요. 매수는 통상 2영업일 이내 신고하므로 시차가 있어요.
+**범위**　자동 순위는 최근 90일, 기업 검색은 선택 기간 내 기업당 최신 24건을 확인해요. 기업 검색의 목록은 30분 동안 재사용하고 원문은 공시 번호별로 보관해요. 매수는 통상 2영업일 이내 신고하므로 시차가 있어요.
 
 [SEC Form 4 안내](https://www.sec.gov/files/form4.pdf)""")
-    universe=list(dict.fromkeys(["CAT","PEP","MCD","BRO","MKC","NKE",*CAP_BASE511,*EPS57,*CAP_MAP516]))
-    label=lambda t:t+" · "+KOREAN_NAMES.get(t,NAMES516.get(t,EN516.get(t,t)))
-    initial=st.query_params.get("ticker","CAT")
-    initial=initial if initial in universe else "CAT"
-    raw=st.multiselect("기업 선택 · 최대 3개",universe,default=[initial],format_func=label,max_selections=3,
-            accept_new_options=True,placeholder="기업명 검색 또는 미국 티커 입력",key="insiders523_"+initial)
-    selected=list(dict.fromkeys(x.strip().upper().replace(".","-") for x in raw))
-    if not all(re.fullmatch(r"[A-Z]{1,6}(-[A-Z])?",t) for t in selected):
-        st.warning("목록 밖의 기업은 미국 주식 티커로 입력해 주세요.")
+
+def insiders523():
+    heading510("INSIDER BUYING","내부자 매수","미국 SEC Form 4 · 임원과 이사의 보통주 매수")
+    universe=sorted(set([*CAP_BASE511,*EPS57,*CAP_MAP516]))
+    def label(t):
+        name=KOREAN_NAMES.get(t,NAMES516.get(t,EN516.get(t,"")))
+        return t+" · "+name if name and name!=t else t
+    state=st.session_state
+    initial=st.query_params.get("ticker","").strip().upper()
+    if initial:
+        # Consume the deep link once. Clearing or changing a selection must stick.
+        del st.query_params["ticker"]
+        if initial in universe:
+            state.picked524=[initial]
+            state.mode524="기업 검색"
+            state.pop("found523",None)
+    mode=st.radio("조회 방식",["자동 순위","기업 검색"],horizontal=True,label_visibility="collapsed",key="mode524")
+    if mode=="자동 순위":
+        ranking524()
+        guide524()
         return
+    selected=list(state.get("picked524",[]))
+    def pick():
+        raw=state.get("add524")
+        state.add524=None
+        if raw:
+            symbol=raw.strip().upper().replace(".","-")
+            if not re.fullmatch(r"[A-Z]{1,6}(-[A-Z])?",symbol):
+                state.pick_error524="목록에 없는 종목은 미국 티커로 입력해 주세요."
+            elif symbol not in selected and len(selected)<3:
+                state.picked524=[*selected,symbol]
+                state.pop("found523",None)
+    def remove(t):
+        state.picked524=[x for x in selected if t and t!=x]
+        state.pop("found523",None)
+    if len(selected)<3:
+        st.selectbox("기업 선택 · 최대 3개",[t for t in universe if t not in selected],index=None,
+            format_func=label,accept_new_options=True,placeholder="기업명 검색 또는 미국 티커 입력",
+            key="add524",on_change=pick)
+    else:
+        st.caption("3개사를 선택했어요. 다른 기업을 추가하려면 선택한 기업을 눌러 지워주세요.")
+    if state.get("pick_error524"):
+        st.warning(state.pop("pick_error524"))
+    if selected:
+        with st.container(horizontal=True,gap="small"):
+            for t in selected:
+                st.button(t+"  ×",on_click=remove,args=(t,),key="del524_"+t,help=label(t)+" 선택 해제")
+            if len(selected)>1:
+                st.button("전체 해제",on_click=remove,args=(None,),key="clear524")
     days=st.radio("거래 기간",[30,90,180],index=1,format_func=lambda n:f"{n}일",horizontal=True,key="look523")
     today=pd.Timestamp.now(tz="America/New_York").date()
     cut=(today-timedelta(days=days-1)).isoformat()
@@ -5464,10 +5888,6 @@ def insiders523():
                 collected.append(scan523(t,cut))
         st.session_state.found523=(query,collected)
     previous,results=st.session_state.get("found523",(None,[]))
-    if previous!=query and selected==["CAT"] and days==90 and 0<=age59("2026-12-20")<=30:
-        results=[saved_cat523(cut)]
-        previous=query
-        st.caption("캐터필러 공시 예시 · 2026-12-20 확인분이에요. 최근 내역은 매수 공시 조회를 눌러 확인하세요.")
     if previous!=query:
         st.caption("조회 버튼을 누르면 선택한 기업의 SEC 공시를 확인해요.")
     else:
@@ -5508,12 +5928,40 @@ def insiders523():
         st.caption("새 공시를 보려면 다시 조회하세요. 연결이 차단되면 SEC 목록 링크에서 직접 확인할 수 있어요.")
     if len(selected)==1 and selected[0] in set(CAP_BASE511)|set(SEED_CODES)|{"NKE","BRO","MKC","MCD","PEP","LULU"}:
         st.page_link(COMPANY_PAGE,label=f"{selected[0]} 기업 분석 보기 →",query_params={"ticker":selected[0],"via":"insiders"})
+    guide524()
     with st.expander("실제 공시 읽어보기 · 나이키 CEO"):
         st.markdown("""**NKE · Elliott Hill**　2026년 4월 13일 클래스 B 보통주 23,660.235주를 평균 42.27달러에 직접 매수했어요. 약 100만 달러 규모예요.
 
 4월 14일 최초 신고 후 4월 22일 가중평균 단가에 관한 정정 신고가 나왔어요. 두 공시를 합치면 같은 매수가 두 번 잡혀요. 위 조회 결과와 별개인 과거 사례예요.
 
 [최초 공시](https://www.sec.gov/Archives/edgar/data/320187/000032018726000051/xslF345X06/form4.xml)　·　[정정 공시](https://www.sec.gov/Archives/edgar/data/320187/000032018726000053/xslF345X05/form4a.xml)""")
+
+# Native Streamlit navigation can leave the overlay open on a touch device,
+# especially when a visitor taps the already-active link.
+touch524=st.components.v2.component("mobile_dismiss_524",html="<span></span>",
+    js="""export default function(){
+      const mobile=()=>matchMedia('(max-width: 768px)').matches ||
+        (matchMedia('(pointer: coarse)').matches && innerWidth < 1024);
+      const click=(event)=>{
+        if(!mobile())return;
+        const el=event.target;
+        if(el.closest('[data-testid="stSidebarNavLink"]')){
+          const close=()=>{
+            const side=document.querySelector('[data-testid="stSidebar"][aria-expanded="true"]');
+            side?.querySelector('[data-testid="stSidebarCollapseButton"] button')?.click();
+          };
+          setTimeout(close,75);
+        }
+        if(el.closest('[role="option"]')){
+          const active=document.activeElement;
+          if(active?.closest('[data-testid="stSelectbox"],[data-testid="stMultiSelect"]')){
+            setTimeout(()=>{if(active===document.activeElement)active.blur()},90);
+          }
+        }
+      };
+      document.addEventListener("click",click,true);
+      return ()=>document.removeEventListener("click",click,true);
+    }""")
 
 INSIDE_PAGE=st.Page(insiders523,title="내부자 매수",url_path="insiders")
 SECTOR_PAGE=st.Page(sectors516,title="업종별 탐색",url_path="sectors")
@@ -5523,5 +5971,9 @@ DIV_PAGE=st.Page(dividend_board510,title="배당 분석",url_path="dividends")
 COMPANY_PAGE=st.Page(fundamentals56,title="기업 분석",url_path="company",visibility="hidden")
 DIV_DETAIL=st.Page(dividend_detail510,title="배당 상세",url_path="income",visibility="hidden")
 nav=st.navigation([MARKET_PAGE,TIMING_PAGE,DIV_PAGE,SECTOR_PAGE,INSIDE_PAGE,COMPANY_PAGE,DIV_DETAIL])
-st.html(STYLE+icon_css520())
+st.html(STYLE+icon_css520()+'<style>.st-key-touch524{display:none!important}</style>')
+touch524(key="touch524")
+if nav.url_path!="insiders":
+    st.session_state.pop("picked524",None)
+    st.session_state.pop("found523",None)
 nav.run()
