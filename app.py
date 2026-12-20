@@ -8,7 +8,7 @@ import streamlit as st
 import yfinance as yf
 
 st.set_page_config(
-    page_title="투자 도우미 · V5.22",
+    page_title="투자 도우미 · V5.23",
     layout="wide",
     initial_sidebar_state="auto",
 )
@@ -306,7 +306,7 @@ PROFILES515={
 "ROP":("보험사와 엔지니어링 회사 등 특정 업종에 맞춘 소프트웨어를 공급해요.","버타포어 보험 업무 관리 · 델텍 프로젝트 관리"),
 "WST":("주사제와 백신을 안전하게 보관할 수 있도록 용기 부품을 만들어요.","약병 고무마개 · 주사기용 밀봉 부품"),
 "BRO":("기업과 개인이 필요한 보험을 찾고 계약하도록 중개해요.","기업보험 중개 · 직원 복지보험 설계"),
-"CAT":("건설과 광산 현장에서 쓰는 대형 장비를 만들어요.","CAT 굴착기 · 불도저 · 광산 트럭"),
+"CAT":("건설·광산장비와 데이터센터용 발전기, 산업용 엔진을 만들고 정비해요.","CAT 굴착기 · 광산 트럭 · 가스 발전기"),
 "CB":("기업과 개인을 대상으로 손해보험을 제공해요.","기업 배상책임보험 · 주택보험"),
 "ALB":("배터리와 산업 소재에 필요한 화학 원료를 생산해요.","수산화리튬 · 탄산리튬 · 브롬 화합물"),
 "ESS":("미국 서부 지역의 아파트를 보유하고 임대해요.","캘리포니아와 시애틀 일대 임대주택"),
@@ -1342,6 +1342,7 @@ def icon_css520():
         "timing":'<path d="M3 20v-4 M9 20v-7 M15 20v-5 M21 20V9 M3 11l6-5 6 3 6-6 M16 3h5v5"/>',
         "dividends":'<rect x="5.5" y="4.5" width="16" height="12" rx="2"/><circle cx="13.5" cy="10.5" r="2.8"/><path d="M2.5 8v10a2 2 0 0 0 2 2H18"/>',
         "sectors":'<path d="M12 2 7 10h10Z"/><rect x="3" y="14" width="7" height="7" rx="1"/><circle cx="17.5" cy="17.5" r="3.7"/>',
+        "insiders":'<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a7 7 0 0 1 11-5m5 0v8m-4-4h8"/>',
         "open":'<path d="m5 6 6 6-6 6m8-12 6 6-6 6"/>',
         "close":'<path d="m11 6-6 6 6 6m8-12-6 6 6 6"/>',
         "search":'<circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/>',
@@ -1360,7 +1361,7 @@ def icon_css520():
                 f'background:currentColor!important;--glyph520:{mask(which)};'
                 '-webkit-mask:var(--glyph520) center/contain no-repeat;mask:var(--glyph520) center/contain no-repeat;')
     css=nav+'::before{content:"";margin-inline-end:9px;opacity:.83;'+glyph("market",18)+'}'
-    for route in ("timing","dividends","sectors"):
+    for route in ("timing","dividends","sectors","insiders"):
         css+=nav+f'[href$="/{route}"]::before,'+nav+f'[href$="/{route}/"]::before'+'{--glyph520:'+mask(route)+';}'
     for test,which,size in (("stSidebarCollapseButton","close",24),("stExpandSidebarButton","open",24),
                             ("stTextInputIcon","search",18)):
@@ -1596,7 +1597,7 @@ def market_home():
     dates = {data[sym]["day"] for sym,_,_ in indices if sym in data}
     alert = '<div class="sub" style="margin-bottom:10px">지수별 기준일이 다릅니다. 카드 상단의 날짜를 확인하세요.</div>' if len(dates)>1 else ""
     st.html(f"""<div class="vfive">
-    <div class="head"><div><div class="kicker">US MARKETS　/　V5.22</div>
+    <div class="head"><div><div class="kicker">US MARKETS　/　V5.23</div>
     <div class="title">미국 시장 한눈에</div></div>
     <div class="sub">최근 최대 60거래일 추이<span class="long-note"> · 상단은 전일 대비 · 하단은 해당 시점부터의 변동</span><span class="short-note"> · 등락은 전일 대비</span></div></div>
     {alert}<div class="grid indices">{index_cards}</div>
@@ -1610,7 +1611,7 @@ def market_home():
         st.rerun()
 
 
-# V5.22 — 선택 기업의 주당순이익과 실적을 보여준다.
+# V5.23 — 선택 기업의 주당순이익과 실적을 보여준다.
 import math
 
 FUND_STYLE = """
@@ -1874,6 +1875,7 @@ def primary56(data,previous=None):
             st.rerun()
     panel.html(eps_panel57(data["ticker"],report,status,forecast))
     render_score59(data,report)
+    valuation523(data,report)
     if not annual:
         st.warning("연간 재무제표를 불러오지 못했습니다. 다른 기업을 선택하거나 아래에서 다시 조회하세요.")
         return
@@ -1959,7 +1961,7 @@ PEERS57 = {
     "MRK":"PFE LLY ABBV", "HD":"LOW", "UNH":"ELV CI CVS", "BAC":"JPM WFC C",
     "PM":"BTI MO", "RTX":"GE LMT NOC", "INTC":"AMD TSM NVDA", "AMGN":"ABBV GILD REGN",
     "IBM":"ACN MSFT ORCL", "TMO":"DHR A WAT", "NFLX":"DIS AMZN GOOGL",
-    "CAT":"DE 6301.T", "TXN":"ADI NXPI MCHP", "CRWD":"PANW S FTNT",
+    "CAT":"DE 6301.T CMI", "TXN":"ADI NXPI MCHP", "CRWD":"PANW S FTNT",
     "AMAT":"LRCX KLAC 8035.T", "GS":"MS JPM BAC", "LIN":"APD AI.PA",
     "DIS":"NFLX CMCSA AMZN", "WFC":"JPM BAC C", "LRCX":"AMAT 8035.T KLAC",
     "ORCL":"MSFT AMZN SAP", "MCD":"YUM QSR WEN", "ANET":"CSCO HPE",
@@ -2028,13 +2030,7 @@ SPECIAL57 = {"V":"A주 희석 EPS", "BRK-B":"B주 환산 EPS"}
 
 
 def sec57(url,limit=2500000):
-    agent=os.getenv("SEC_USER_AGENT") or "StockBuyTimer/5.7 (personal investor; annual statements)"
-    req=Request(url,headers={"User-Agent":agent,"Accept":"application/json"})
-    with urlopen(req,timeout=6) as res:
-        body=res.read(limit+1)
-    if len(body)>limit:
-        raise ValueError("공시 응답 용량 초과")
-    return json.loads(body)
+    return json.loads(sec_bytes523(url,limit))
 
 
 @st.cache_data(ttl=86400,show_spinner=False,max_entries=1)
@@ -2053,10 +2049,7 @@ def load_eps57(ticker):
         cik=2115436 if ticker=="XOM" else (snapshot[0] if snapshot else ticker_map57().get(ticker))
         if not cik:
             return snapshot,"공시 식별번호 미확인"
-        facts=sec57(f"https://data.sec.gov/api/xbrl/companyconcept/CIK{cik:010d}/us-gaap/EarningsPerShareDiluted.json")
-        if int(facts["cik"])!=cik:
-            raise ValueError("공시 기업 불일치")
-        parsed=filing57(facts["units"]["USD/shares"],cik)
+        parsed=filing57(eps_facts523(cik),cik)
         if parsed and (snapshot is None or (parsed[3],parsed[2]) >= (snapshot[3],snapshot[2])):
             return parsed,""
     except Exception:
@@ -2236,7 +2229,7 @@ def estimate58(symbol, trends):
 
 
 
-# V5.22. Saved values are a dated recovery copy, never interpreted as live data.
+# V5.23. Saved values are a dated recovery copy, never interpreted as live data.
 # Last US close, TTM EPS, book value per share, 52-week high if verified,
 # FY2027 estimate, analyst count, period end, estimate 90 days earlier, FY26->27 change.
 SAVED_DAY59 = "2026-12-16"
@@ -2984,7 +2977,7 @@ def update_board510(symbols,force=False):
     Thread(target=run,daemon=True,name="market-quote-refresh").start()
 
 
-# V5.22. Values in USD by company, independent of SPY's free-float weights.
+# V5.23. Values in USD by company, independent of SPY's free-float weights.
 CAP_URL511="https://www.slickcharts.com/sp500"
 CAP_DAY511="2026-12-19"
 CAP_MAP516={
@@ -4250,7 +4243,7 @@ def rows510(names,extras):
 
 def heading510(kicker,title,desc):
     st.html(FUND_STYLE)
-    st.html(f'<div class="f56"><div class="eyebrow">{kicker}　/　V5.22</div><div class="h">{title}</div><div class="sub">{desc}</div></div>')
+    st.html(f'<div class="f56"><div class="eyebrow">{kicker}　/　V5.23</div><div class="h">{title}</div><div class="sub">{desc}</div></div>')
 
 
 # One comparison price per row. Keep the underlying high and the detailed ladder
@@ -5005,12 +4998,530 @@ def sectors516():
         st.markdown("[시가총액 · Slickcharts](https://www.slickcharts.com/sp500) · [업종 분류 · S&P 500 구성표](https://en.wikipedia.org/wiki/List_of_S%26P_500_companies)")
 
 
+# Fiscal-year-end ratios and dated FCF yields from Stock Analysis.
+RATIOS523={
+    "AAPL":[2026,[37.66,33.85,36.95,27.6,24.22],2.77],
+    "GOOGL":[2025,[28.61,23.21,23.79,19.09,25.28],0.57],
+    "NVDA":[2026,[37.98,47.93,50.65,114.74,58.55],4.38],
+    "MSFT":[2026,[20.72,36.31,37.69,34.99,26.41],1.79],
+    "AMZN":[2025,[31.77,38.94,51.61,None,50.68],-1.64],
+    "AVGO":[2026,[34.24,75.48,133.83,24.57,17.07],2.42],
+    "META":[2025,[27.52,23.7,23.28,13.6,23.77],1.57],
+    "TSLA":[2025,[394.22,181.82,52.66,30.91,192.54],0.21],
+    "LLY":[2025,[46.62,65.64,100.04,55.66,44.86],1.68],
+    "WMT":[2026,[43.37,40.57,28.68,33.22,28.36],1.34],
+    "MU":[2026,[12.74,15.99,136.21,None,7.28],9.98],
+    "AMD":[2025,[80.74,123.8,278.85,79.11,55.81],0.83],
+    "JPM":[2025,[15.75,11.87,10.3,10.96,10.06],None],
+    "V":[2026,[28.76,33.04,27.76,27.39,24.93],2.73],
+    "XOM":[2025,[17.59,14.04,11.1,8.15,11.24],6.83],
+    "JNJ":[2025,[18.66,24.83,10.73,25.74,21.57],3.37],
+    "MA":[2025,[34.25,37.54,35.73,33.67,40.64],2.82],
+    "CSCO":[2026,[33.92,26.72,18.69,16.83,15.91],2.66],
+    "ABBV":[2025,[96.47,74.1,56.77,24.25,20.87],3.74],
+    "PLTR":[2025,[260.71,372.76,178.06,None,None],0.82],
+    "COST":[2026,[45.45,51.65,53.7,38.33,40.31],2.05],
+    "PG":[2026,[21.68,23.82,26.67,24.89,23.86],3.8],
+    "KO":[2025,[22.94,25.23,23.78,28.83,26.18],3.55],
+    "PANW":[2026,[880.92,102.25,40.79,173.87,None],1.07],
+    "CVX":[2025,[24.78,14.74,13.14,9.72,14.37],8.71],
+    "ORCL":[2026,[38.23,37.31,30.77,33.64,28.57],-11.42],
+    "GE":[2025,[37.33,27.53,15.12,1795.19,None],2.29],
+    "MRK":[2025,[14.31,14.7,756.88,19.38,14.84],4.4],
+    "HD":[2026,[26.34,27.64,23.35,18.87,23.29],4.56],
+    "BAC":[2025,[13.82,13.31,10.81,10.21,11.92],None],
+    "INTC":[2025,[None,None,125.43,13.61,10.5],1.21],
+    "UNH":[2025,[24.8,32.32,21.76,24.62,27.36],7.34],
+    "ANET":[2025,[46.99,48.82,35.1,27.42,52.53],1.76],
+    "PM":[2025,[22.07,26.6,18.75,17.39,16.28],4.82],
+    "TXN":[2025,[31.7,35.82,23.91,17.22,22.5],2.67],
+    "RTX":[2025,[36.53,32.26,37.78,28.58,33.39],3.49],
+    "TMO":[2025,[32.47,31.41,34.21,31.22,34.04],2.88],
+    "CRWD":[2026,[None,None,935.1,None,None],0.68],
+    "MS":[2025,[17.36,15.82,17.94,13.63,12.09],-23.39],
+    "IBM":[2025,[26.14,33.75,19.91,77.72,20.87],5.61],
+    "CAT":[2025,[30.18,16.23,14.56,18.59,17.23],3.68],
+    "AMAT":[2026,[29.68,26.04,21.43,16.02,11.83],2.4],
+    "AMGN":[2025,[22.86,34.26,22.95,21.39,21.5],3.72],
+    "NFLX":[2025,[36.18,43.74,39.4,29.21,52.16],4.5],
+    "LRCX":[2026,[65.25,23.2,36.37,18.13,13.56],2.65],
+    "GS":[2025,[16.98,13.99,16.86,11.37,6.32],-16.19],
+    "WFC":[2025,[14.42,12.57,9.94,12.53,9.19],None],
+    "LIN":[2025,[28.86,30.37,32.13,38.74,46.09],2.24],
+    "DELL":[2026,[12.78,15.74,18,12.39,7.72],5.22],
+    "PEP":[2025,[23.86,22.16,26.04,28.26,31.17],5.45],
+    "MCD":[2025,[25.42,25.26,25.4,31.25,26.55],3.76],
+    "BRO":[2025,[26.09,29.74,23.59,24.48,34.57],6.17],
+    "MKC":[2025,[22.94,26.67,25.55,33.47,30.39],7.29],
+    "NKE":[2026,[22.03,27.78,25.17,31.91,30.94],4.46],
+    "DE":[2026,[37.48,24.82,15.72,10.23,16.8],1.28],
+    "LOW":[2026,[22.58,21.16,16.38,20.36,18.83],6.53],
+    "SBUX":[2026,[42.79,51.06,29.34,25.35,29.46],3.12],
+    "BRK-B":[2025,[16.2,10.99,8.07,None,7.44],1.86],
+    "LULU":[2026,[12.96,27.71,38.91,46.37,41.88],13.34],
+}
+
+
+from statistics import median
+import xml.etree.ElementTree as ET
+from urllib.error import HTTPError
+
+@st.cache_resource
+def sec_gate523():
+    return Lock(),dict(next=0.)
+
+def sec_bytes523(url,limit):
+    lock,gate=sec_gate523()
+    with lock:
+        delay=gate["next"]-time.monotonic()
+        if delay>1.5:
+            raise OSError("SEC 요청 대기 중")
+        if delay>0:
+            time.sleep(delay)
+        agent=os.getenv("SEC_USER_AGENT") or "StockBuyTimer/5.23 (https://stock-buy-timer-us-ant.streamlit.app/)"
+        req=Request(url,headers={"User-Agent":agent,"Accept":"application/json, application/xml, text/xml, */*"})
+        gate["next"]=time.monotonic()+.27
+    # Reserve the request start under the shared lock. A slow download
+    # must not block another visitor's unrelated request for its entire duration.
+    try:
+        with urlopen(req,timeout=9) as res:
+            content=res.read(limit+1)
+    except HTTPError as err:
+        if err.code in (403,429):
+            with lock:
+                gate["next"]=max(gate["next"],time.monotonic()+60)
+        raise
+    if len(content)>limit:
+        raise ValueError("공시 응답 용량 초과")
+    return content
+
+@st.cache_data(ttl=86400,show_spinner=False,max_entries=160)
+def eps_facts523(cik):
+    facts=sec57(f"https://data.sec.gov/api/xbrl/companyconcept/CIK{cik:010d}/us-gaap/EarningsPerShareDiluted.json")
+    if int(facts["cik"])!=cik:
+        raise ValueError("공시 기업 불일치")
+    return facts["units"]["USD/shares"]
+
+def fy_pe523(facts,hist):
+    # Close is split adjusted, not dividend adjusted. Use each year's original
+    # EPS, adjusting for splits after filing. Skip ambiguous split windows.
+    bydate={}
+    for f in facts:
+        if f.get("form")!="10-K" or f.get("fp")!="FY":
+            continue
+        try:
+            end=pd.Timestamp(f["end"])
+            filing=pd.Timestamp(f["filed"])
+            if not 330<=(end-pd.Timestamp(f["start"])).days<=380 or not 0<=(filing-end).days<=160:
+                continue
+            bydate.setdefault((end,filing),set()).add(number56(f.get("val")))
+        except (KeyError,ValueError,TypeError):
+            continue
+    close=hist.copy().sort_index()
+    close.index=pd.to_datetime(close.index).tz_localize(None).normalize()
+    splits=close["Stock Splits"].dropna()
+    splits=splits[splits>0]
+    out={}
+    for (end,filing),vals in sorted(bydate.items()):
+        if len(vals)!=1 or not positive59(next(iter(vals))):
+            continue
+        if any((splits.index>end)&(splits.index<=filing)):
+            continue
+        series=close.loc[end-pd.Timedelta(days=7):end,"Close"].dropna()
+        if len(series) and positive59(series.iloc[-1]):
+            out[end.date().isoformat()]=float(series.iloc[-1])*float(splits[splits.index>filing].prod())/next(iter(vals))
+    recent=sorted(set(k[0].date().isoformat() for k in bydate))[-5:]
+    return [(day,out.get(day)) for day in recent]
+
+@st.cache_data(ttl=43200,max_entries=150,show_spinner=False)
+def history523(t,cik,asof):
+    if not cik or t in SPECIAL57:
+        return []
+    try:
+        facts=eps_facts523(cik)
+        hist=yf.Ticker(t).history(period="10y",auto_adjust=False,actions=True,timeout=6)
+        return fy_pe523(facts,hist)
+    except Exception:
+        return []
+
+@st.cache_data(ttl=3600,max_entries=150,show_spinner=False)
+def ttm523(t,day):
+    try:
+        ticker=yf.Ticker(t)
+        cf=ticker.ttm_cashflow
+        dt=max(cf.columns)
+        end=pd.Timestamp(dt).date().isoformat()
+        if not 0<=age59(end)<=190 or end>day:
+            return None
+        value=row56(cf,dt,"Free Cash Flow")
+        if value is None:
+            cfo=row56(cf,dt,"Operating Cash Flow")
+            capex=row56(cf,dt,"Capital Expenditure")
+            if None in (cfo,capex):
+                return None
+            value=cfo-abs(capex)
+        info=ticker.info
+        cap=positive59(info.get("marketCap"))
+        if cap and info.get("financialCurrency")=="USD" and info.get("currency")=="USD" and day59(info.get("regularMarketTime"))==day:
+            return value*100/cap,end
+    except Exception:
+        pass
+    return None
+
+def cycle523(t):
+    if t in {"CAT","DE","CMI","GE","GEV","FDX","UPS","URI","PCAR","ETN","PH","HON","ITW","MMM","EMR","BA","UNP"}:
+        return "높음","설비투자·주문 취소와 재고를 살펴보세요."
+    if t in {"MU","NVDA","AMD","AMAT","LRCX","AVGO","TXN","INTC","QCOM","KLAC","ADI"}:
+        return "높음","반도체 수요와 고객의 투자 주기에 민감해요."
+    if t in BANK_CODES or t in {"MS","GS"}:
+        return "높음","금리와 대출 연체율, 자본비율을 함께 보세요."
+    sector=next((s for s,group in SECTOR_GROUPS516.items() if t in group),None)
+    if sector in ("Energy","Materials"):
+        return "높음","원자재 가격이 높을 때의 이익이 계속될지 확인하세요."
+    if sector in ("Consumer Staples","Utilities","Health Care"):
+        return "낮은 편","수요가 비교적 꾸준해도 원가와 규제에 따라 이익이 달라져요."
+    if sector in ("Consumer Discretionary","Industrials"):
+        return "중간~높음","소비나 기업 투자 둔화가 주문에 미치는 영향을 살펴보세요."
+    if sector:
+        return "중간","경기 외에 경쟁 구도와 이익 변동도 확인하세요."
+    return "미분류","주요 고객과 매출 구조를 확인하세요."
+
+def valuation523(d,report):
+    t=d["ticker"]
+    day=d.get("when") or ""
+    seed=RATIOS523.get(t)
+    history=[]
+    source=""
+    if not seed or (report and report[3]>seed[0]) or age59("2026-12-18")>130:
+        history=history523(t,report[0] if report else None,day)
+        source="SEC 연간 희석 EPS와 Yahoo Finance 결산일 직전 종가"
+    if seed and sum(v is not None for _,v in history)<3:
+        history=[(f"FY{seed[0]-i}",v) for i,v in reversed(list(enumerate(seed[1])))]
+        source="Stock Analysis 결산 기준 · 2026-12-18 저장"
+    usable=[v for _,v in history if positive59(v)]
+    mid=median(usable) if len(usable)>=3 else None
+    pe=positive59(d.get("pe"))
+    gap=(pe/mid-1)*100 if pe and mid else None
+    fc=d.get("forecast") or {}
+    forecast=positive59(fc.get("avg"))
+    future=d["price"]/forecast if (positive59(d.get("price")) and forecast and (not report or report[3]<2027)) else None
+    skip=d.get("financial") or t in BANK_CODES|{"MS","GS","BRK-B"} or t in SECTOR_GROUPS516["Real Estate"]
+    fcf=None
+    basis="현금흐름 미확인"
+    if skip:
+        basis="금융·리츠 비교 제외"
+    elif day=="2026-12-18" and seed and seed[2] is not None:
+        fcf=seed[2]
+        basis="12개월 · 2026-12-18 저장"
+    elif day and 0<=age59(day)<=7:
+        raw=ttm523(t,day)
+        if raw:
+            fcf,end=raw
+            basis=f"{end}까지 12개월"
+    cycle,guide=cycle523(t)
+    times=lambda v:f"{v:.1f}배" if v else "—"
+    if gap is None:
+        summary="양수인 현재 PER과 결산 PER 3개 이상이 있어야 비교할 수 있어요."
+    elif abs(gap)<0.05:
+        summary="현재 PER이 과거 중앙값과 비슷해요."
+    else:
+        summary=f'현재 PER은 과거 중앙값보다 {abs(gap):.1f}% {"높아요" if gap>0 else "낮아요"}.'
+        if gap>0 and d.get("high") and d["price"]<=d["high"]*.80:
+            summary="고점에서 20% 이상 내렸지만 "+summary
+        if gap<0 and cycle=="높음":
+            summary+=" 경기 호황으로 이익이 일시적으로 커졌을 수도 있어요."
+    info=[("현재 PER",times(pe),"최근 12개월 이익"),("결산 PER 중앙값",times(mid),f"최근 5개년 중 {len(usable)}개 유효"),
+          ("중앙값 대비",f"{gap:+.1f}%" if gap is not None else "—","현재 PER 기준"),
+          ("FY2027 예상 PER",times(future),"예상 EPS 기준"),("FCF 수익률",f"{fcf:.2f}%" if fcf is not None else "—",basis),
+          ("경기 민감도",cycle,"업종·사업 기준 정성 평가")]
+    cells="".join(f"<div><small>{k}</small><b>{v}</b><small>{txt}</small></div>" for k,v,txt in info)
+    st.html("""<style>
+    .val523{border:1px solid var(--rule);border-radius:16px;padding:17px 18px}
+    .val523 .vc{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 12px;margin:15px 0}
+    .val523 b{display:block;font-size:21px;letter-spacing:-.6px}
+    .val523 small{display:block;font-size:12px;color:var(--soft);line-height:1.55}
+    .val523 .vc div{border-top:1px solid var(--rule);padding-top:9px}
+    .val523 .vnote{border-left:3px solid #1aae99;padding-left:10px;font-size:14px}
+    @container(max-width:530px){.val523 .vc{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .val523{padding:13px}.val523 b{font-size:19px}}
+    </style>"""+f'<div class="f56"><div class="val523"><div class="band"><span class="head">밸류에이션 점검</span><small>점수와 별도</small></div><div class="vc">{cells}</div><div class="vnote">{summary} {guide}</div></div></div>')
+    st.page_link(INSIDE_PAGE,label=f"{t} 내부자 매수 확인 →",query_params={"ticker":t})
+    with st.expander("과거 PER과 계산 기준"):
+        if history:
+            st.write("　·　".join(f"{k} {times(v)}" for k,v in history))
+            st.caption(source)
+        st.caption("결산 시점 PER의 중앙값과 현재 PER을 비교해요. 적자·누락 연도는 제외해요. 과거 대비 차이는 주가 상승 여력이나 적정가가 아니에요. 예상 EPS는 공시와 기준이 다를 수 있어요.")
+        st.caption("FCF 수익률은 최근 12개월 잉여현금흐름을 시가총액으로 나눈 값이에요. 배당률과는 달라요. 금융업과 리츠는 현금흐름 해석이 달라 제외해요. 경기 민감도는 업종과 주요 사업으로 정한 참고 분류예요.")
+        if seed:
+            st.markdown(f"[Stock Analysis · {t} 결산 지표](https://stockanalysis.com/stocks/{t.lower().replace('-','.')}/financials/ratios/)")
+
+
+# Insider transactions are deliberately separate from the price/earnings score.
+def date523(x):
+    return datetime.strptime(x,"%Y-%m-%d").date()
+
+def role523(title,director):
+    title=re.sub(r"[^A-Z0-9]+"," ",title.upper()).strip()
+    if re.search(r"\b(FORMER|DEPUTY|DIVISION|REGIONAL|SEGMENT|SUBSIDIARY|ASSISTANT|BUSINESS UNIT)\b",title):
+        return "기타 임원"
+    if re.search(r"\b(CEO|CHIEF EXECUTIVE OFFICER|PRINCIPAL EXECUTIVE OFFICER)\b",title):
+        return "CEO"
+    if re.search(r"\b(CFO|CHIEF FINANCIAL OFFICER|PRINCIPAL FINANCIAL OFFICER)\b",title):
+        return "CFO"
+    return "이사" if director else "기타 임원"
+
+def form523(raw,ticker,cik,filed,link):
+    if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
+        raise ValueError("지원하지 않는 문서")
+    root=ET.fromstring(raw)
+    for node in root.iter():
+        node.tag=node.tag.split("}")[-1]
+    def value(n,k):
+        return (n.findtext(k) or "").strip()
+    def yes(v):
+        return v.lower() in ("1","true","yes")
+    def norm(s):
+        return re.sub("[^A-Z0-9]","",s.upper())
+    code=value(root,"documentType")
+    stock=norm(value(root,"issuer/issuerTradingSymbol"))
+    if (root.tag!="ownershipDocument" or code not in ("4","4/A")
+        or int(value(root,"issuer/issuerCik"))!=int(cik)):
+        raise ValueError("다른 공시")
+    owners=root.findall("reportingOwner")
+    doc=dict(amend=code=="4/A",filed=filed,url=link,rows=[],review="",people=set(),
+             first=value(root,"dateOfOriginalSubmission"),period=value(root,"periodOfReport"))
+    for person in owners:
+        doc["people"].add(value(person,"reportingOwnerId/rptOwnerCik") or value(person,"reportingOwnerId/rptOwnerName"))
+    if len(owners)!=1:
+        doc["review"]="공동 신고 또는 신고인 확인 필요"
+        return doc
+    person=owners[0]
+    name=value(person,"reportingOwnerId/rptOwnerName")
+    rel="reportingOwnerRelationship/"
+    title=value(person,rel+"officerTitle")
+    director=yes(value(person,rel+"isDirector"))
+    if not (director or yes(value(person,rel+"isOfficer")) or title):
+        return doc
+    if not name or stock!=norm(ticker):
+        doc["review"]="신고인·주식 종류 확인 필요"
+        return doc
+    role=role523(title,director)
+    for row in root.findall("./nonDerivativeTable/nonDerivativeTransaction"):
+        if value(row,"transactionCoding/transactionCode")!="P" or value(row,"transactionAmounts/transactionAcquiredDisposedCode/value")!="A":
+            continue
+        security=value(row,"securityTitle/value")
+        if (not re.search(r"\b(common|ordinary)\b",security,re.I)
+            or re.search(r"preferred|units?|option|warrant|phantom|deferred|restricted|convertible|rights?",security,re.I)
+            or yes(value(row,"transactionCoding/equitySwapInvolved"))):
+            doc["review"]="일반 보통주 여부 확인 필요"
+            continue
+        shares=positive59(value(row,"transactionAmounts/transactionShares/value"))
+        price=positive59(value(row,"transactionAmounts/transactionPricePerShare/value"))
+        day=value(row,"transactionDate/value")
+        own=value(row,"ownershipNature/directOrIndirectOwnership/value")
+        if (not shares or not price or not math.isfinite(shares*price) or own not in ("D","I")
+            or not day or date523(day)>date523(filed)):
+            doc["review"]="단가·거래일·보유 방식 확인 필요"
+            continue
+        doc["rows"].append(dict(t=ticker,name=name,title=title,role=role,own=own,day=day,filed=filed,
+            shares=shares,price=price,amount=shares*price,security=security,link=link,
+            plan=yes(value(root,"aff10b5One")),owner=next(iter(doc["people"]))))
+    return doc
+
+@st.cache_data(ttl=1800,max_entries=150,show_spinner=False)
+def filings523(cik):
+    data=sec57(f"https://data.sec.gov/submissions/CIK{cik:010d}.json",6000000)
+    if int(data["cik"])!=cik:
+        raise ValueError("CIK 불일치")
+    recent=data["filings"]["recent"]
+    if not recent["filingDate"] or not recent["form"]:
+        raise ValueError("공시 없음")
+    out=[]
+    for i,form in enumerate(recent["form"]):
+        if form in ("4","4/A"):
+            out.append((recent["filingDate"][i],recent["accessionNumber"][i],recent["primaryDocument"][i],form))
+    return sorted(out,reverse=True),min(recent["filingDate"]),bool(data["filings"].get("files")),datetime.now(timezone.utc).isoformat()
+
+@st.cache_data(ttl=86400,max_entries=1200,show_spinner=False)
+def read523(t,cik,day,accession,filename):
+    name=filename.rsplit("/",1)[-1]
+    if not re.fullmatch(r"\d{10}-\d\d-\d{6}",accession) or not re.fullmatch(r"[\w.-]+\.xml",name,re.I):
+        raise ValueError("공시 경로 확인 필요")
+    base=f"https://www.sec.gov/Archives/edgar/data/{cik}/{accession.replace('-','')}/"
+    return form523(sec_bytes523(base+name,1200000),t,cik,day,base+accession+"-index.html")
+
+def reconcile523(docs,cut):
+    # An amendment can correct a price, delete a trade, or supply only a partial
+    # restatement. Keep it and matching originals out of the automated sums.
+    changes=[d for d in docs if d["amend"]]
+    rows,manual=[],[]
+    for d in docs:
+        related=any((not x["people"] or bool(d["people"]&x["people"])) and
+            (x["first"]==d["filed"] or x["period"]==d["period"] or not x["first"]) for x in changes)
+        if d["amend"] or related or d["review"]:
+            manual.append((d["filed"],d["url"],"정정 공시·관련 원본" if d["amend"] or related else d["review"]))
+        if not (d["amend"] or related):
+            rows.extend(r for r in d["rows"] if r["day"]>=cut)
+    return rows,manual
+
+def cik523(t):
+    if t=="XOM":
+        return 2115436
+    if t in EPS57:
+        return int(EPS57[t][0])
+    return int(ticker_map57()[t])
+
+CAT_DOCS523={'0001104659-26-132719': ('2026-11-30', []), '0001104659-26-132718': ('2026-11-30', []), '0001104659-26-132717': ('2026-11-30', []), '0001104659-26-127088': ('2026-11-13', [{'t': 'CAT', 'name': 'MacLennan David', 'title': '', 'role': '이사', 'own': 'D', 'day': '2026-11-12', 'filed': '2026-11-13', 'shares': 350.0, 'price': 596.1, 'amount': 208635.0, 'security': 'Common Stock', 'link': 'https://www.sec.gov/Archives/edgar/data/18230/000110465926127088/0001104659-26-127088-index.html', 'plan': False, 'owner': '0001498535'}]), '0001104659-26-121809': ('2026-11-03', [{'t': 'CAT', 'name': 'Fish James C Jr', 'title': '', 'role': '이사', 'own': 'D', 'day': '2026-11-02', 'filed': '2026-11-03', 'shares': 1000.0, 'price': 620.39, 'amount': 620390.0, 'security': 'Common Stock', 'link': 'https://www.sec.gov/Archives/edgar/data/18230/000110465926121809/0001104659-26-121809-index.html', 'plan': False, 'owner': '0001523568'}]), '0001104659-26-119134': ('2026-10-27', []), '0001104659-26-119132': ('2026-10-27', []), '0001104659-26-119131': ('2026-10-27', []), '0001104659-26-112893': ('2026-10-01', []), '0001104659-26-112891': ('2026-10-01', []), '0001104659-26-111315': ('2026-09-28', []), '0001104659-26-111313': ('2026-09-28', []), '0001104659-26-111312': ('2026-09-28', [])}
+
+def saved_cat523(cut):
+    group=[rows for filed,rows in CAT_DOCS523.values() if filed>=cut]
+    return dict(t="CAT",rows=[r for rows in group for r in rows if r["day"]>=cut],manual=[],
+        read=len(group),total=len(group),notes=[],stamp="2026-12-20 저장본",
+        url="https://www.sec.gov/edgar/browse/?CIK=18230&owner=include")
+
+def scan523(t,cut,limit=24):
+    result=dict(t=t,rows=[],manual=[],read=0,total=0,notes=[],stamp="",url=f"https://www.sec.gov/edgar/browse/?CIK={t}&owner=include")
+    try:
+        cik=cik523(t)
+        result["url"]=f"https://www.sec.gov/edgar/browse/?CIK={cik}&owner=include"
+        forms,first,older,stamp=filings523(cik)
+        result["stamp"]=pd.Timestamp(stamp).tz_convert("Asia/Seoul").strftime("%m/%d %H:%M")
+    except Exception:
+        result["notes"].append("SEC 목록 연결 실패 · 미확인")
+        return result
+    files=[f for f in forms if f[0]>=cut]
+    result["total"]=len(files)
+    if (older and first>cut) or len(files)>limit:
+        result["notes"].append("일부 기간만 조회 · 최근 공시 우선")
+    docs=[]
+    start=time.monotonic()
+    for day,acc,name,kind in files[:limit]:
+        if time.monotonic()-start>22:
+            break
+        try:
+            if t=="CAT" and acc in CAT_DOCS523 and not any(f[3]=="4/A" for f in files):
+                doc=dict(amend=False,filed=day,rows=CAT_DOCS523[acc][1],review="",people=set(),period="",first="",url="")
+            else:
+                doc=read523(t,cik,day,acc,name)
+            docs.append(doc)
+        except Exception as err:
+            if isinstance(err,(OSError,TimeoutError)) and getattr(err,"code",None)!=404:
+                break
+    result["read"]=len(docs)
+    if len(docs)<min(limit,len(files)):
+        result["notes"].append("미확인 원문 있음")
+    result["rows"],result["manual"]=reconcile523(docs,cut)
+    if result["manual"]:
+        result["notes"].append("별도 검토 "+str(len(result["manual"]))+"건")
+    return result
+
+def inside_card523(r):
+    title=escape(r["title"] or ("Director" if r["role"]=="이사" else "Officer"))
+    qty=f'{r["shares"]:,.4f}'.rstrip("0").rstrip(".")
+    unit=f'{r["price"]:,.5f}'.rstrip("0").rstrip(".")
+    tags="직접 보유" if r["own"]=="D" else "간접 보유"
+    if r["plan"]:
+        tags+=" · 10b5-1 표시 공시"
+    with st.container(border=True):
+        st.html(f"""<div class="f56"><div class="band"><span class="head">{escape(r["t"])}　{r["role"]}</span>
+          <b style="font-size:20px;color:{ink517(80)}">약 ${r['amount']:,.0f}</b></div>
+          <div style="margin-top:8px">{escape(r["name"])} · {title}</div>
+          <div class="sub">{tags} · {escape(r["security"])}</div>
+          <div style="margin:9px 0 3px;font-weight:600">{qty}주 × ${unit}</div>
+          <div class="sub">거래 {r['day']}　·　공시 {r['filed']}</div></div>""")
+        st.markdown(f"[SEC 원문 ↗]({r['link']})")
+
+def insiders523():
+    heading510("INSIDER BUYING","내부자 매수","미국 SEC Form 4 · CEO, CFO 등 임원과 이사의 보통주 매수 내역을 확인해요.")
+    with st.expander("어떤 거래를 보여주나요?"):
+        st.markdown("""**매수의 의미**　비파생 보통주의 유상 매수(P, 취득 A)를 봐요. 공개시장과 사적 매수가 모두 포함돼요. 매수 동기와 저평가 여부는 공시만으로 판단할 수 없어요.
+
+**제외**　보상주식, 옵션 행사, 증여, 매도, 임원·이사가 아닌 대주주 단독 신고는 제외해요. 정정 공시와 연결된 원본, 공동 신고는 별도 검토로 보냅니다.
+
+**읽는 법**　매수액은 공시 수량 × 단가예요. 평균 단가는 실제 총액과 차이가 날 수 있어요. 직접 보유도 개인 현금으로 산 거래인지 원문 각주를 확인하세요. 10b5-1 표시는 사전 거래계획 관련 공시 단위의 표시예요. 표시가 없다고 즉흥 매수를 뜻하지 않아요.
+
+**범위**　미국 날짜 기준으로 선택 기간에 거래하고 공시한 내역 중 기업당 최근 24개 Form 4·4/A를 읽어요. 공시 목록은 최대 30분, 원문은 하루 동안 저장해요. 매수는 통상 2영업일 이내 신고하므로 시차가 있어요.
+
+[SEC Form 4 안내](https://www.sec.gov/files/form4.pdf)""")
+    universe=list(dict.fromkeys(["CAT","PEP","MCD","BRO","MKC","NKE",*CAP_BASE511,*EPS57,*CAP_MAP516]))
+    label=lambda t:t+" · "+KOREAN_NAMES.get(t,NAMES516.get(t,EN516.get(t,t)))
+    initial=st.query_params.get("ticker","CAT")
+    initial=initial if initial in universe else "CAT"
+    raw=st.multiselect("기업 선택 · 최대 3개",universe,default=[initial],format_func=label,max_selections=3,
+            accept_new_options=True,placeholder="기업명 검색 또는 미국 티커 입력",key="insiders523_"+initial)
+    selected=list(dict.fromkeys(x.strip().upper().replace(".","-") for x in raw))
+    if not all(re.fullmatch(r"[A-Z]{1,6}(-[A-Z])?",t) for t in selected):
+        st.warning("목록 밖의 기업은 미국 주식 티커로 입력해 주세요.")
+        return
+    days=st.radio("거래 기간",[30,90,180],index=1,format_func=lambda n:f"{n}일",horizontal=True,key="look523")
+    today=pd.Timestamp.now(tz="America/New_York").date()
+    cut=(today-timedelta(days=days-1)).isoformat()
+    query=(tuple(selected),cut)
+    if st.button("매수 공시 조회",key="run523",type="primary",disabled=not selected):
+        collected=[]
+        for t in selected:
+            with st.spinner(f"{t} · SEC 원문을 확인하고 있어요…"):
+                collected.append(scan523(t,cut))
+        st.session_state.found523=(query,collected)
+    previous,results=st.session_state.get("found523",(None,[]))
+    if previous!=query and selected==["CAT"] and days==90 and 0<=age59("2026-12-20")<=30:
+        results=[saved_cat523(cut)]
+        previous=query
+        st.caption("캐터필러 공시 예시 · 2026-12-20 확인분이에요. 최근 내역은 매수 공시 조회를 눌러 확인하세요.")
+    if previous!=query:
+        st.caption("조회 버튼을 누르면 선택한 기업의 SEC 공시를 확인해요.")
+    else:
+        allrows=[r for item in results for r in item["rows"]]
+        partial=any(d["notes"] for d in results)
+        st.caption(f"미국 날짜 {cut} ~ {today} · 기업당 최신 공시 최대 24건")
+        for item in results:
+            status=" · ".join(item["notes"]) or "조회 완료"
+            stamp=" · 목록 "+item["stamp"]+("" if "저장본" in item["stamp"] else " KST") if item["stamp"] else ""
+            count=f'{item["read"]}/{item["total"]}건 확인' if item["stamp"] else "조회 불가"
+            st.markdown(f'**{item["t"]}**　{count} · {status}{stamp}　[SEC 목록 ↗]({item["url"]})')
+        if partial:
+            st.warning("일부 자료는 확인이 필요해요. 표시 금액은 확인한 거래에 한하며 전체 매수액과 다를 수 있어요.")
+        if any("미확인 원문 있음" in d["notes"] for d in results):
+            st.caption("잠시 후 다시 조회하면 이미 읽은 공시는 캐시에서 가져오고, 누락된 원문은 다시 확인해요.")
+        if allrows:
+            scope=st.radio("직책",["임원·이사 전체","CEO·CFO"],horizontal=True,key="role523")
+            own=st.checkbox("직접 보유만",value=True,key="own523")
+            plan=st.checkbox("10b5-1 표시 공시 제외",value=True,key="plan523")
+            ordering=st.radio("정렬",["거래일순","매수액순"],horizontal=True,key="sort523")
+            filtered=[r for r in allrows if (not own or r["own"]=="D") and (not plan or not r["plan"]) and
+                      (scope!="CEO·CFO" or r["role"] in ("CEO","CFO"))]
+            filtered.sort(key=lambda r:(r["day"],r["amount"]) if ordering=="거래일순" else (r["amount"],r["day"]),reverse=True)
+            if filtered:
+                people=len({r["owner"] for r in filtered})
+                st.caption(f'확인한 매수 {len(filtered)}건 · {people}명 · 합계 약 ${sum(r["amount"] for r in filtered):,.0f}')
+                for r in filtered:
+                    inside_card523(r)
+            else:
+                st.info(f"현재 필터에 맞는 매수는 없어요. 필터 적용 전 {len(allrows)}건이 있어요.")
+        elif not partial:
+            st.info("선택 기간의 확인한 공시에서 조건에 맞는 임원·이사 매수를 찾지 못했어요.")
+        if any(d["manual"] for d in results):
+            with st.expander("별도 검토할 공시"):
+                for d in results:
+                    for day,url,reason in d["manual"]:
+                        st.markdown(f'[{d["t"]} · {day} · {reason}]({url})')
+        st.caption("새 공시를 보려면 다시 조회하세요. 연결이 차단되면 SEC 목록 링크에서 직접 확인할 수 있어요.")
+    if len(selected)==1 and selected[0] in set(CAP_BASE511)|set(SEED_CODES)|{"NKE","BRO","MKC","MCD","PEP","LULU"}:
+        st.page_link(COMPANY_PAGE,label=f"{selected[0]} 기업 분석 보기 →",query_params={"ticker":selected[0],"via":"insiders"})
+    with st.expander("실제 공시 읽어보기 · 나이키 CEO"):
+        st.markdown("""**NKE · Elliott Hill**　2026년 4월 13일 클래스 B 보통주 23,660.235주를 평균 42.27달러에 직접 매수했어요. 약 100만 달러 규모예요.
+
+4월 14일 최초 신고 후 4월 22일 가중평균 단가에 관한 정정 신고가 나왔어요. 두 공시를 합치면 같은 매수가 두 번 잡혀요. 위 조회 결과와 별개인 과거 사례예요.
+
+[최초 공시](https://www.sec.gov/Archives/edgar/data/320187/000032018726000051/xslF345X06/form4.xml)　·　[정정 공시](https://www.sec.gov/Archives/edgar/data/320187/000032018726000053/xslF345X05/form4a.xml)""")
+
+INSIDE_PAGE=st.Page(insiders523,title="내부자 매수",url_path="insiders")
 SECTOR_PAGE=st.Page(sectors516,title="업종별 탐색",url_path="sectors")
 MARKET_PAGE=st.Page(market_home,title="시장 현황",default=True)
 TIMING_PAGE=st.Page(screen510,title="매수 타이밍",url_path="timing")
 DIV_PAGE=st.Page(dividend_board510,title="배당 분석",url_path="dividends")
 COMPANY_PAGE=st.Page(fundamentals56,title="기업 분석",url_path="company",visibility="hidden")
 DIV_DETAIL=st.Page(dividend_detail510,title="배당 상세",url_path="income",visibility="hidden")
-nav=st.navigation([MARKET_PAGE,TIMING_PAGE,DIV_PAGE,SECTOR_PAGE,COMPANY_PAGE,DIV_DETAIL])
+nav=st.navigation([MARKET_PAGE,TIMING_PAGE,DIV_PAGE,SECTOR_PAGE,INSIDE_PAGE,COMPANY_PAGE,DIV_DETAIL])
 st.html(STYLE+icon_css520())
 nav.run()
