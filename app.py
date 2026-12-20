@@ -8,7 +8,7 @@ import streamlit as st
 import yfinance as yf
 
 st.set_page_config(
-    page_title="투자 도우미 · V5.21",
+    page_title="투자 도우미 · V5.22",
     layout="wide",
     initial_sidebar_state="auto",
 )
@@ -1131,7 +1131,7 @@ SCORING514="""- **배당률 60점** · 과거 월말보다 현재 배당률이 �
 
 def dividend_detail510(selected_ticker=None,data=None):
     if selected_ticker is None:
-        st.page_link(DIV_PAGE,label="배당 분석 목록",icon=":material/arrow_back:")
+        st.page_link(DIV_PAGE,label="배당 분석 목록")
         selected_ticker=st.query_params.get("ticker","")
         data=dataset514("10~24년" if selected_ticker in NEW515 else "25년 이상")
     df,yield_history_map,yearly_table_map,meta_map=data
@@ -1190,7 +1190,7 @@ def dividend_detail510(selected_ticker=None,data=None):
     amount=st.session_state.get("budget510",1000)
     st.markdown(f"**{amount:,}만원 투자 시 세전 연 {amount*y*100:,.0f}원** · 월평균 {amount*y*100/12:,.0f}원")
     if selected_ticker in set(SEED_CODES)|{"PEP","MCD","BRO","MKC"} or selected_ticker in universe510()[2]:
-        if st.button("이 기업의 실적과 매력도 보기",icon=":material/analytics:"):
+        if st.button("이 기업의 실적과 매력도 보기"):
             st.switch_page(COMPANY_PAGE,query_params={"ticker":selected_ticker,"via":"div"})
     tab1,tab2,tab3=st.tabs(["5개년 배당","실수령 계산기","출처"])
     with tab1:
@@ -1596,21 +1596,21 @@ def market_home():
     dates = {data[sym]["day"] for sym,_,_ in indices if sym in data}
     alert = '<div class="sub" style="margin-bottom:10px">지수별 기준일이 다릅니다. 카드 상단의 날짜를 확인하세요.</div>' if len(dates)>1 else ""
     st.html(f"""<div class="vfive">
-    <div class="head"><div><div class="kicker">US MARKETS　/　V5.21</div>
+    <div class="head"><div><div class="kicker">US MARKETS　/　V5.22</div>
     <div class="title">미국 시장 한눈에</div></div>
     <div class="sub">최근 최대 60거래일 추이<span class="long-note"> · 상단은 전일 대비 · 하단은 해당 시점부터의 변동</span><span class="short-note"> · 등락은 전일 대비</span></div></div>
     {alert}<div class="grid indices">{index_cards}</div>
     <div class="grid indicators">{other_cards}</div>{policy_panel()}</div>""")
     st.caption("각 카드의 기준일에서 7일 전과 한 달 전을 비교합니다. 휴장일은 직전 거래일을 사용하며, 공포·탐욕 지수는 CNN이 제공하는 비교값을 사용합니다.")
     st.caption("시세에는 지연이 있을 수 있습니다. FOMC 이력은 고정 자료입니다.")
-    if st.button("시장 지표 다시 조회", icon=":material/refresh:"):
+    if st.button("시장 지표 다시 조회"):
         overview_data.clear()
         load_fear_and_greed.clear()
         load_usdkrw.clear()
         st.rerun()
 
 
-# V5.21 — 선택 기업의 주당순이익과 실적을 보여준다.
+# V5.22 — 선택 기업의 주당순이익과 실적을 보여준다.
 import math
 
 FUND_STYLE = """
@@ -2236,7 +2236,7 @@ def estimate58(symbol, trends):
 
 
 
-# V5.21. Saved values are a dated recovery copy, never interpreted as live data.
+# V5.22. Saved values are a dated recovery copy, never interpreted as live data.
 # Last US close, TTM EPS, book value per share, 52-week high if verified,
 # FY2027 estimate, analyst count, period end, estimate 90 days earlier, FY26->27 change.
 SAVED_DAY59 = "2026-12-16"
@@ -2984,7 +2984,7 @@ def update_board510(symbols,force=False):
     Thread(target=run,daemon=True,name="market-quote-refresh").start()
 
 
-# V5.21. Values in USD by company, independent of SPY's free-float weights.
+# V5.22. Values in USD by company, independent of SPY's free-float weights.
 CAP_URL511="https://www.slickcharts.com/sp500"
 CAP_DAY511="2026-12-19"
 CAP_MAP516={
@@ -4250,7 +4250,7 @@ def rows510(names,extras):
 
 def heading510(kicker,title,desc):
     st.html(FUND_STYLE)
-    st.html(f'<div class="f56"><div class="eyebrow">{kicker}　/　V5.21</div><div class="h">{title}</div><div class="sub">{desc}</div></div>')
+    st.html(f'<div class="f56"><div class="eyebrow">{kicker}　/　V5.22</div><div class="h">{title}</div><div class="sub">{desc}</div></div>')
 
 
 # One comparison price per row. Keep the underlying high and the detailed ladder
@@ -4264,11 +4264,11 @@ def level_price521(high,n):
     return high*(100-n)/100 if high else None
 
 
-def table_rows512(rows,query,order,level=30):
+def table_rows512(rows,query,order,level=30,ascending=False):
     term=query.strip().casefold()
     def sort_key(r):
         value=r["drop"] if order==SORT512[1] else r["score"] if order==SORT512[2] else r["base"]
-        if order==SORT512[2] and value is not None:
+        if order==SORT512[2] and value is not None and not ascending:
             value=-value
         return (r["extra"],value is None,value or 0,r["base"])
     records=[]
@@ -4289,6 +4289,13 @@ def table_rows512(rows,query,order,level=30):
             "낙폭":drop,"매력점수":r["score"],"팬데믹":covid,
             "금융위기":gfc_cell518(r["t"],r.get("gfc")),
         })
+    # Search can include companies outside the main 50. Keep their ＋ marker
+    # but compare their scores with every matching company.
+    if term and order==SORT512[2]:
+        def by_score(r):
+            v=number56(r["매력점수"])
+            return (v is None,0 if v is None else (v if ascending else -v))
+        records.sort(key=by_score)
     return records
 
 
@@ -4316,6 +4323,186 @@ size512=st.components.v2.component(
 )
 
 
+# Real header buttons and body rows have separate touch targets. The client
+# returns a ticker, never a row number that might refer to a different sort.
+stock_grid522=st.components.v2.component("stock_grid_522",
+    html='<div class="viewport" tabindex="0"></div>',
+    css="""
+    :host {display:block;min-width:0}
+    .viewport{--edge:rgba(130,145,162,.22);--base:var(--st-background-color,#fff);
+      --head:var(--st-secondary-background-color,#edf1f5);
+      border:1px solid var(--edge);border-radius:10px;max-height:430px;overflow:auto;
+      font:inherit;font-size:14px;font-variant-numeric:tabular-nums;scrollbar-width:thin;
+      -webkit-text-size-adjust:100%;scroll-padding-top:45px;isolation:isolate}
+    table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;color:inherit}
+    td,th{padding:0 8px;box-sizing:border-box;border-bottom:1px solid var(--edge);
+      background:var(--base);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+      text-align:right;height:37px;line-height:1.35}
+    tbody tr:last-child td{border-bottom:none}
+    th{position:sticky;top:0;background:var(--head);z-index:2;font-size:13px;font-weight:600;height:41px;padding:0}
+    th button,td button{border:0;cursor:pointer;display:block;width:100%;height:100%;font:inherit;
+      text-align:inherit;background:none;color:inherit;padding:0;white-space:nowrap;overflow:hidden;
+      text-overflow:ellipsis;touch-action:manipulation;box-sizing:border-box}
+    th button,th span{padding:0 8px}
+    .left{text-align:left}
+    .pin{position:sticky;left:0;z-index:1;box-shadow:1px 0 var(--edge)}
+    th.pin{z-index:3}
+    th[aria-sort] button{color:var(--accent);box-shadow:inset 0 -2px var(--accent)}
+    th button:hover,button:focus-visible{background:rgba(30,168,153,.1)}
+    button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+    .score{font-weight:650}
+    .pos{display:inline-block;min-width:1.5em;opacity:.65;font-size:12px;margin-right:4px}
+    tbody tr{cursor:pointer;touch-action:manipulation}
+    tr.active td,tr:focus-within td{background:color-mix(in srgb,var(--base) 89%,#14ac9a)}
+    @media(hover:hover){tbody tr:hover td{background:color-mix(in srgb,var(--base) 92%,#14ac9a)}}
+    .spark svg{display:block;height:26px;width:100%}
+    .bar{display:inline-block;width:calc(100% - 52px);height:5px;border-radius:6px;
+      margin-right:6px;background:var(--edge);vertical-align:middle;overflow:hidden}
+    .bar i{display:block;height:100%;background:#e36565}
+    .dense td,.dense th button,.dense th span{padding-left:4px;padding-right:4px}
+    .dense td{height:43px;font-size:13px}.dense th{height:44px}
+    .dense .pos{font-size:11px;margin-right:2px;min-width:1.3em}
+    .dense td.left button{white-space:normal;word-break:keep-all;overflow-wrap:anywhere;
+      line-height:1.26;min-height:42px;padding:4px 0}
+    """,js=r"""
+    export default function({parentElement,data,setTriggerValue}){
+      const box=parentElement.querySelector('.viewport');
+      const make=(tag,cls='',txt='')=>{const e=document.createElement(tag);e.className=cls;e.textContent=txt;return e};
+      const {cols,rows,score,name,order}=data;
+      const dense=data.dense;
+      box.classList.toggle('dense',dense);
+      box.style.setProperty('--accent',data.accent);
+      box.setAttribute('aria-label',data.title);
+      const headID=JSON.stringify([order,data.asc,data.view,data.term]);
+      const keep=box.dataset.order===headID, top=keep?box.scrollTop:0, left=box.scrollLeft;
+      box.dataset.order=headID;
+      if(!keep)box.extra=null;
+      const table=make('table'),cg=make('colgroup'),head=make('thead'),h=make('tr'),body=make('tbody');
+      table.setAttribute('aria-label',data.title);
+      const sum=cols.reduce((a,c)=>a+c[2],0);
+      if(data.dividend)table.style.minWidth=sum+'px';
+      head.append(h);table.append(cg,head,body);
+      function chart(td,points){
+        if(!points?.length){td.textContent='—';return}
+        const lo=Math.min(...points),hi=Math.max(...points);
+        const path=points.map((p,i)=>(i*100/Math.max(1,points.length-1))+','+(hi===lo?13:23-20*(p-lo)/(hi-lo))).join(' ');
+        const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),line=document.createElementNS(ns,'polyline');
+        svg.setAttribute('viewBox','0 0 100 26');svg.setAttribute('preserveAspectRatio','none');
+        line.setAttribute('points',path);line.setAttribute('stroke','#10b39e');line.setAttribute('stroke-width','1.6');
+        line.setAttribute('vector-effect','non-scaling-stroke');line.setAttribute('fill','none');
+        svg.append(line);td.append(svg);td.title='$'+points[0].toFixed(2)+' → $'+points[points.length-1].toFixed(2);
+      }
+      function render(){
+        h.replaceChildren();cg.replaceChildren();body.replaceChildren();
+        const active=box.extra?.key??data.activeSort, asc=box.extra?.asc??data.asc;
+        for(const [k,label,w,fmt,tip] of cols){
+          const col=make('col');col.style.width=(w/sum*100)+'%';cg.append(col);
+          const th=make('th',k===name?'left pin':k==='티커'?'left':'');th.scope='col';
+          const sort=fmt!=='line', b=make(sort?'button':'span');
+          const mark=k===active?(asc?' ↑':' ↓'):k===score?' ↕':'';
+          b.textContent=label+mark;
+          if(k===active)th.setAttribute('aria-sort',asc?'ascending':'descending');
+          th.title=tip||label;
+          if(sort){
+            b.type='button';b.dataset.sort=k;
+            b.setAttribute('aria-label',label+(k===active&&!asc?' 오름차순':' 내림차순'));
+            b.onclick=ev=>{
+              ev.stopPropagation();
+              const up=k===active?!asc:false;
+              if(k===score){
+                box.extra=null;
+                setTriggerValue('direction',up?'asc':'desc');
+                return;
+              }
+              box.extra={key:k,asc:up};render();box.scrollTop=0;
+            };
+          }
+          th.append(b);h.append(th);
+        }
+        const list=rows.slice();
+        if(box.extra){
+          const val=r=>{const v=r[active];if(['팬데믹','금융위기','순위'].includes(active))
+              return Number.isFinite(parseFloat(v))?parseFloat(v):null;return v};
+          list.sort((a,b)=>{const u=val(a),v=val(b);
+            if(u==null||v==null)return (u==null)-(v==null);
+            return (asc?1:-1)*(typeof u==='number'?u-v:String(u).localeCompare(String(v),'ko'))});
+        }
+        for(const r of list){
+          const tr=make('tr',r.t===data.selected?'active':'');tr.dataset.ticker=r.t;
+          tr.onclick=()=>setTriggerValue('pick',r.t);
+          for(const [k,label,w,fmt] of cols){
+            const v=r[k], td=make('td');td.dataset.col=k;
+            if(k===name){
+              td.className='left pin';const btn=make('button');btn.type='button';
+              if(data.merge)btn.append(make('span','pos',r['순위']));
+              btn.append(document.createTextNode(v));btn.title=v+' · '+r.t;
+              btn.setAttribute('aria-label',v+' '+r.t+' 상세');td.append(btn);
+            } else if(v==null){td.textContent='—';if(k===score)td.className='score'}
+            else if(fmt==='line'){td.className='spark';chart(td,v)}
+            else if(k===score){td.className='score';td.style.color=r.ink;td.textContent=v+'점'}
+            else if(fmt==='drop'){
+              if(!dense){const bar=make('span','bar'), fill=make('i');fill.style.width=Math.min(100,v)+'%';bar.append(fill);td.append(bar)}
+              td.append(document.createTextNode(v.toFixed(1)+'%'));
+            } else if(fmt==='usd')td.textContent='$'+v.toFixed(2);
+            else if(fmt==='pct')td.textContent=v.toFixed(2)+'%';
+            else if(fmt==='gap')td.textContent=(v>0?'+':'')+v.toFixed(2)+'%p';
+            else if(fmt==='years')td.textContent=v+'년';
+            else if(fmt==='won')td.textContent='₩'+Math.round(v).toLocaleString('ko-KR');
+            else {td.textContent=v;if(k==='티커')td.className='left'}
+            tr.append(td);
+          }
+          body.append(tr);
+        }
+      }
+      render();box.replaceChildren(table);box.scrollTop=top;box.scrollLeft=left;
+    }""")
+
+
+def show_grid522(records,columns,order,compact,merge,active_sort,view,term,dividend=False):
+    # Score sorting uses the same state as the sort control above the table.
+    # A direction change never sets a company or requests a detail scroll.
+    state=st.session_state
+    grid_key="div_grid522" if dividend else "timing_grid522"
+    sort_key="divsort514" if dividend else "sort512"
+    score_order="매력점수" if dividend else SORT512[2]
+    score="점수" if dividend else "매력점수"
+    selected="divticker514" if dividend else "chosen511"
+    focus="divfocus514" if dividend else "focus511"
+    allowed=set(records["티커"])
+    def direction():
+        way=state[grid_key].get("direction")
+        if way in ("asc","desc"):
+            state[sort_key]=score_order
+            state[sort_key+"_asc"]=way=="asc"
+    def pick():
+        symbol=state[grid_key].get("pick")
+        if symbol in allowed:
+            state[selected]=symbol
+            state[focus]=True
+            if not dividend:
+                state.open521=True
+    asc=bool(state.get(sort_key+"_asc")) if order==score_order else active_sort=="순위"
+    items=json.loads(records.to_json(orient="records",force_ascii=False))
+    for item in items:
+        item.update(t=item["티커"],ink=ink517(item[score]))
+    stock_grid522(key=grid_key,on_direction_change=direction,on_pick_change=pick,data=dict(
+        title="배당 분석" if dividend else "매수 타이밍",cols=columns,rows=items,score=score,
+        name="기업" if dividend else "기업명",order=order,asc=asc,view=view,term=term,
+        dense=compact,merge=merge,selected=state.get(selected),dividend=dividend,
+        activeSort=active_sort,accent=ink517(80)))
+    # Preserve the native export, column and fullscreen tools on demand.
+    if state.get(grid_key+"_tools",False):
+        names={k:label for k,label,*_ in columns}
+        fields=list(dict.fromkeys(["순위",columns[0][0],"티커"]+[c[0] for c in columns]))
+        st.caption("내보내기용 표 · 기업 상세는 위 목록에서 열 수 있어요.")
+        st.dataframe(records[fields].rename(columns=names),hide_index=True,width="stretch",
+                     height=235,placeholder="—")
+
+
+def reset_order522(key):
+    st.session_state[key+"_asc"]=False
+
+
 def choice521(label,options,key,fmt=str,hide=False):
     # A second click on a selected button should keep the same comparison.
     saved=key+"_value"
@@ -4324,6 +4511,9 @@ def choice521(label,options,key,fmt=str,hide=False):
             st.session_state[key]=st.session_state[saved]
         else:
             st.session_state[saved]=st.session_state[key]
+            if key=="view521" and st.session_state[key]=="점수·추이":
+                st.session_state.sort512=SORT512[2]
+                reset_order522("sort512")
     val=st.session_state.setdefault(saved,options[0])
     return st.segmented_control(label,options,default=val,format_func=fmt,key=key,
                                 on_change=remember,label_visibility="collapsed" if hide else "visible") or val
@@ -4332,7 +4522,6 @@ def choice521(label,options,key,fmt=str,hide=False):
 @st.fragment
 def show_table512(rows):
     # Only update the list for level changes. No company or quote fetch here.
-    from hashlib import sha256
     bands=[320,390,500,650,745,810,910]
     prior=st.session_state.get("width521",910)
     size=size512(key="size512",data={"bands":bands,"band":prior},on_band_change=lambda:None)
@@ -4341,14 +4530,14 @@ def show_table512(rows):
     compact=width<650
     a,b=st.columns([1.12,1],vertical_alignment="bottom")
     with a:
-        order=st.radio("정렬 기준",SORT512,index=0,horizontal=True,key="sort512")
+        order=st.radio("정렬 기준",SORT512,index=0,horizontal=True,key="sort512",on_change=reset_order522,args=("sort512",))
     with b:
         term=st.text_input("종목 검색",placeholder="기업명, 브랜드, 티커",key="search512",icon=":material/search:")
-    view=choice521("표 보기",("가격 비교","위기 비교","점수·추이"),"view521",hide=True) if compact else "전체"
+    view=choice521("표 보기",("위기 비교","가격 비교","점수·추이"),"view521",hide=True) if compact else "전체"
     level=st.session_state.get("level521_value",30)
     if view in ("가격 비교","전체"):
         level=choice521("52주 고점에서 이만큼 하락하면 얼마일까요?",LEVELS521,"level521",lambda n:f"{n}%")
-    entries=table_rows512(rows,term,order,level)
+    entries=table_rows512(rows,term,order,level,st.session_state.get("sort512_asc",False))
     # Render the controls before requesting the full rerun so that Streamlit
     # retains the search, sort and comparison widgets when a company opens.
     if st.session_state.pop("open521",False):
@@ -4357,23 +4546,9 @@ def show_table512(rows):
         st.info("일치하는 기업이 없어요. 검색어를 지우면 전체 목록이 나옵니다.")
         return
     tickers=tuple(e["티커"] for e in entries)
-    key="grid512_"+sha256(("|".join(tickers)).encode()).hexdigest()[:16]
-    key+=f"_{width}_{view}_"+str(st.session_state.get("pickid512",0))
-    def pick():
-        selection=st.session_state[key]["selection"]
-        cells=selection.get("cells",[])
-        if cells:
-            i=cells[0][0]
-            if 0<=i<len(tickers):
-                st.session_state.pickid512=st.session_state.get("pickid512",0)+1
-                st.session_state.chosen511=tickers[i]
-                st.session_state.focus511=True
-                st.session_state.open521=True
     records=pd.DataFrame(entries)
     for name in ("현재가","비교가","낙폭","매력점수"):
         records[name]=pd.to_numeric(records[name],errors="coerce")
-    if width<910:
-        records["기업명"]=records["순위"]+"  "+records["기업명"]
     if view=="가격 비교":
         cols=["기업명","현재가","비교가","낙폭"]
         if width>=390:
@@ -4399,34 +4574,25 @@ def show_table512(rows):
         if dates:
             through=dates[0] if len(dates)==1 else dates[0]+" ~ "+dates[-1]
             note+=f"　최근 60거래일 추이 · {through} 기준"
+    if "매력점수" in cols:
+        note+="　점수 제목으로 정렬 전환"
     st.caption(note)
     if "매력점수" in cols:
         legend516()
-    col=st.column_config
-    wide=width>=910
     small=width<745
-    # Keep prices adjacent. At phone widths switch views instead of moving
-    # comparison values outside the visible grid.
-    name_width=120 if wide else 116 if not compact else (96 if width>=320 else 80)
-    money_width=86 if not small else (80 if width>=320 else 73)
-    drop_config=(col.NumberColumn("낙폭",width=60,format="%.1f%%",help="52주 장중 고점 대비 현재 하락률") if small else
-                 col.ProgressColumn("현재 낙폭",min_value=0,max_value=100,width=102,format="%.1f%%",help="52주 장중 고점에서 하락한 폭입니다. 숫자가 클수록 많이 내렸어요."))
-    visible=records[cols]
-    st.dataframe(styled516(visible,"매력점수") if "매력점수" in cols else visible,
-        width="stretch",hide_index=True,placeholder="—",height=min(423,39+len(records)*35),
-        key=key,selection_mode="single-cell",on_select=pick,
-        column_config={
-            "순위":col.TextColumn("순위",width=50,pinned=True,help="검색 전 정렬 순위입니다. ＋는 상위 50개 외 추가 관찰 기업입니다."),
-            "기업명":col.TextColumn("기업명",width=name_width,pinned=True,help="기업을 누르면 표 아래에서 상세 정보를 볼 수 있어요."),
-            "티커":col.TextColumn("티커",width=65),
-            "현재가":col.NumberColumn("현재가",width=money_width,format="$%.2f"),
-            "비교가":col.NumberColumn(f"−{level}% 가격",width=money_width,format="$%.2f",help=f"52주 장중 최고가에서 {level}% 하락한 가격이에요. 현재가에서 추가로 하락한 가격이 아니에요."),
-            "낙폭":drop_config,
-            "매력점수":col.NumberColumn("점수" if small else "매력점수",width=56 if small else 80,format="%d점",help="100점 만점입니다. —는 평가 보류이며 상세에서 사유를 확인할 수 있습니다."),
-            "주가 추이":col.LineChartColumn("추이" if small else "주가 추이",width=108 if wide else (76 if small else 88),color="#12aa98",help="최근 60거래일 종가예요. 기업을 누르면 큰 차트가 열려요."),
-            "팬데믹":col.TextColumn("팬데믹",width=70 if compact else 84,help="2020년 2월 19일~3월 23일 종가 기준 최대 낙폭입니다. ✓는 당시 낙폭에 도달하거나 초과했다는 뜻이에요."),
-            "금융위기":col.TextColumn("금융위기",width=88 if compact else 96,help="2007년 10월 9일~2009년 3월 9일 종가 기준 최대 낙폭입니다."),
-        })
+    specs={
+        "순위":("순위",48,"text","검색 전 순위 · ＋는 추가 관찰 기업"),
+        "기업명":("기업명",116 if not compact else 97,"text","기업 상세 보기"),
+        "티커":("티커",66,"text"),
+        "현재가":("현재가",79 if small else 86,"usd"),
+        "비교가":(f"−{level}% 가격",83 if small else 92,"usd",f"52주 장중 고점에서 {level}% 하락한 가격"),
+        "낙폭":("낙폭" if small else "현재 낙폭",57 if small else 108,"drop","52주 고점 대비 하락률"),
+        "매력점수":("점수" if width<910 else "매력점수",66 if small else 96,"score","높은 순 / 낮은 순 전환 · —는 평가 보류"),
+        "주가 추이":("추이" if small else "주가 추이",83 if small else 105,"line"),
+        "팬데믹":("팬데믹",74 if small else 88,"text","2020년 최대 낙폭 · ✓ 도달 또는 초과"),
+        "금융위기":("금융위기",88 if small else 96,"text","2007~2009년 최대 낙폭")}
+    active_sort=dict(zip(SORT512,("순위","낙폭","매력점수")))[order]
+    show_grid522(records,[(k,*specs[k]) for k in cols],order,small,width<910,active_sort,view,term)
     st.caption("낙폭은 52주 장중 고점 기준이에요. 과거 위기는 기간 내 종가로 계산했어요." if "팬데믹" in cols else "낙폭은 52주 장중 고점 대비 현재 하락률이에요.")
 
 
@@ -4466,6 +4632,7 @@ def screen510():
         back513(data={"focus":focus},key="back513_"+active)
         inline511(active,r,snap,names,extras)
     with st.expander("표 읽는 법과 자료 출처"):
+        st.toggle("목록 아래에 다운로드·전체 화면 도구 표시",key="timing_grid522_tools")
         if notice:
             st.caption(notice)
         st.markdown(f"""- **시총**은 [Slickcharts의 S&P 500 구성 종목]({CAP_URL511}) 시총을 기업 단위로 합산합니다. 알파벳의 두 종류 주식은 GOOGL로 묶습니다. 순위는 현재 정렬 기준이며 검색해도 유지됩니다.
@@ -4486,13 +4653,13 @@ def screen510():
         checked=cache["checked"]
     if busy:
         st.caption(f"순차 갱신 중 · {checked}개 확인 · 다른 화면으로 이동해도 계속됩니다.")
-        if st.button("진행 상황 확인",icon=":material/sync:"):
+        if st.button("진행 상황 확인"):
             st.rerun()
     elif seconds:
         st.caption(f"{note} 다음 전체 조회까지 약 {(seconds+59)//60}분")
-        if st.button("저장한 목록 다시 읽기",icon=":material/sync:"):
+        if st.button("저장한 목록 다시 읽기"):
             st.rerun()
-    elif st.button("전체 시세 순차 갱신",icon=":material/refresh:"):
+    elif st.button("전체 시세 순차 갱신"):
         update_board510(symbols,force=True)
         st.rerun()
 
@@ -4521,7 +4688,7 @@ def crisis_panel510(t,d):
         st.markdown("　·　".join(f"[{k}]({v})" for k,v in links.items()))
 
 
-def group514(df,group,sectors,order,search):
+def group514(df,group,sectors,order,search,ascending=False):
     streak=df["연속 배당성장 연수"]
     lo,hi={"50년 이상":(50,999),"25~49년":(25,49),"10~24년":(10,24),"25년 이상":(25,999),"전체":(10,999)}[group]
     mask=streak.between(lo,hi)
@@ -4531,7 +4698,7 @@ def group514(df,group,sectors,order,search):
     frame["회사"]=[DIV_NAMES514.get(t,n) for t,n in zip(frame["티커"],frame["기업명"])]
     by={"평균 대비":"배당률 갭(%p)","배당률":"현재 배당률(%)","매력점수":"배당 매력 점수",
         "성장률":"5년 성장률","인상 연수":"연속 배당성장 연수"}[order]
-    frame=frame.sort_values([by,"티커"],ascending=[False,True],na_position="last")
+    frame=frame.sort_values([by,"티커"],ascending=[ascending and order=="매력점수",True],na_position="last")
     frame["순위"]=range(1,len(frame)+1)
     if search.strip() and len(frame):
         exact=frame["티커"].eq(search.strip().upper())
@@ -4540,9 +4707,8 @@ def group514(df,group,sectors,order,search):
     return frame
 
 
-def table514(frame,compact,amount):
-    from hashlib import sha256
-    names=frame["순위"].astype(str)+"  "+frame["회사"] if compact else frame["회사"]
+def table514(frame,compact,amount,order,query):
+    names=frame["회사"]
     records=pd.DataFrame({"기업":names,"현재":frame["현재 배당률(%)"], "평균 대비":frame["배당률 갭(%p)"],
         "점수":frame["배당 매력 점수"],"5년 평균":frame["5년 평균 배당률(%)"],
         "티커":frame["티커"],"인상 연수":frame["연속 배당성장 연수"],
@@ -4551,32 +4717,21 @@ def table514(frame,compact,amount):
     for col in records:
         if col not in ["기업","티커"]:
             records[col]=pd.to_numeric(records[col],errors="coerce")
+    records["순위"]=frame["순위"]
+    cols=[("기업","기업명",102 if compact else 142,"text"),
+          ("현재","배당률" if compact else "현재 배당률",72 if compact else 115,"pct"),
+          ("평균 대비","평균 대비",87 if compact else 110,"gap"),
+          ("점수","점수" if compact else "매력점수",64 if compact else 106,"score"),
+          ("5년 평균","5년 월말 평균",114,"pct"),("티커","티커",78,"text"),
+          ("인상 연수","인상 연수",94,"years"),("5년 성장률","5년 성장률",103,"pct"),
+          ("현재가","현재가",93,"usd"),("5년 최저","5년 월말 최저",112,"pct"),
+          ("5년 최고","5년 월말 최고",112,"pct"),("세전 연 배당","세전 연 배당",122,"won")]
     if not compact:
-        records.insert(0,"순위",frame["순위"])
-        records.insert(2,"티커",records.pop("티커"))
-    keys=tuple(frame["티커"])
-    ident=sha256(("|".join(keys)+str(compact)).encode()).hexdigest()[:14]
-    key="divgrid_"+ident+str(st.session_state.get("divclick514",0))
-    def pick():
-        cells=st.session_state[key]["selection"].get("cells",[])
-        if cells and 0<=cells[0][0]<len(keys):
-            st.session_state.divclick514=st.session_state.get("divclick514",0)+1
-            st.session_state.divticker514=keys[cells[0][0]]
-            st.session_state.divfocus514=True
-    c=st.column_config
+        cols.insert(0,("순위","순위",53,"text"))
+        cols.insert(2,cols.pop(6))
     legend516()
-    st.dataframe(styled516(records.reset_index(drop=True),"점수"),width="stretch",height=min(423,39+35*len(records)),
-        hide_index=True,placeholder="—",key=key,selection_mode="single-cell",on_select=pick,
-        column_config={
-        "순위":c.NumberColumn(width=52,pinned=True),"티커":c.TextColumn(width=68),
-        "기업":c.TextColumn(width=103 if compact else 144,pinned=True),
-        "현재":c.NumberColumn("배당률" if compact else "현재 배당률",width=72 if compact else 104,format="%.2f%%"),
-        "평균 대비":c.NumberColumn(width=87 if compact else 100,format="%+.2f%%p",help="현재 배당률에서 5년 평균을 뺀 값"),
-        "점수":c.NumberColumn("점수" if compact else "매력점수",format="%d점",width=58 if compact else 86),
-        "인상 연수":c.NumberColumn(format="%d년",width=87),
-        "현재가":c.NumberColumn(format="$%.2f",width=90),
-        "세전 연 배당":c.NumberColumn(format="₩%d",width=125),
-        **{k:c.NumberColumn(k if k=="5년 성장률" else k.replace("5년 ","5년 월말 "),format="%.2f%%",width=100 if k=="5년 성장률" else 112) for k in ["5년 평균","5년 최저","5년 최고","5년 성장률"]}})
+    active={"평균 대비":"평균 대비","배당률":"현재","매력점수":"점수","성장률":"5년 성장률","인상 연수":"인상 연수"}[order]
+    show_grid522(records,cols,order,compact,compact,active,"dividend",query,True)
 
 
 def dividend_board510():
@@ -4588,7 +4743,7 @@ def dividend_board510():
     st.session_state.divsmall514=compact
     g,a,b=st.columns([1,1,1.3])
     group=g.selectbox("연속 배당 인상",["25년 이상","50년 이상","25~49년","10~24년","전체"],key="divgroup514")
-    order=a.selectbox("높은 순으로 정렬",["평균 대비","배당률","매력점수","성장률","인상 연수"],key="divsort514")
+    order=a.selectbox("정렬 기준",["평균 대비","배당률","매력점수","성장률","인상 연수"],key="divsort514",on_change=reset_order522,args=("divsort514",))
     query=b.text_input("기업·브랜드 검색",placeholder="스팸, 펩시코, PEP",icon=":material/search:",key="divterm514")
     with st.expander("업종과 투자금 설정"):
         sectors=st.multiselect("업종",sorted({i["sector"] for i in ALL515}),format_func=lambda x:SECTOR514.get(x,x),key="divsec514")
@@ -4598,10 +4753,10 @@ def dividend_board510():
         st.caption("추가로 고른 9개 기업 · 2025년까지 연간 주당 배당금이 연속으로 증가한 기간입니다.")
     data=dataset514(group)
     df=data[0]
-    frame=group514(df,group,sectors,order,query)
+    frame=group514(df,group,sectors,order,query,st.session_state.get("divsort514_asc",False))
     if len(frame):
         st.caption(f"{len(frame)}개 기업 · 눌러서 5년 차트 보기 · 좌우 스크롤")
-        table514(frame,compact,amount)
+        table514(frame,compact,amount,order,query)
     elif not brand_help515(query,group,sectors):
         st.info("조건에 맞는 기업이 없어요. 검색어나 업종을 바꿔 보세요.")
     dates=frame["기준일"].dropna()
@@ -4629,6 +4784,7 @@ def dividend_board510():
         back513(data={"focus":focus,"id":"list514"},key="return514_"+active)
         dividend_detail510(active,data)
     with st.expander("목록과 점수 읽는 법"):
+        st.toggle("목록 아래에 다운로드·전체 화면 도구 표시",key="div_grid522_tools")
         st.markdown(SCORING514)
         st.caption("기본 목록은 기존 25년 이상 68개사입니다. 인상 연수는 2026년 12월에 일부 갱신한 고정값이며 분사·특별배당 처리에 따라 다를 수 있어요. 10~24년 그룹은 기술·금융·소비재 등에서 고른 9개사로, 2025년까지 배당락일 기준 연간 주당 배당금 합계가 매년 증가한 기간을 사용해요. 전체는 두 그룹을 합친 77개사예요.")
         st.markdown("[인상 연수 참고 자료](https://stockanalysis.com/list/dividend-aristocrats/) · [펩시코](https://www.pepsico.com/investors/dividend-information) · [맥도날드](https://mcdonalds.mediaroom.com/2026-09-17-McDONALDS-MARKS-50-CONSECUTIVE-YEARS-OF-DIVIDEND-INCREASES%2C-JOINING-THE-RANKS-OF-DIVIDEND-KINGS)")
@@ -4643,10 +4799,10 @@ def fundamentals56():
     wanted=st.query_params.get("ticker","")
     choices=list(names)+extras
     if via=="div" and wanted in {i["ticker"] for i in ALL515}:
-        if st.button("배당 상세로 돌아가기",icon=":material/arrow_back:"):
+        if st.button("배당 상세로 돌아가기"):
             st.switch_page(DIV_DETAIL,query_params={"ticker":wanted})
     else:
-        st.page_link(TIMING_PAGE,label="매수 타이밍 목록",icon=":material/arrow_back:")
+        st.page_link(TIMING_PAGE,label="매수 타이밍 목록")
     if wanted and wanted not in choices:
         st.info("현재 분석 대상에 없는 종목입니다. 목록에서 다시 선택해주세요.")
         return
@@ -4705,7 +4861,7 @@ def render_full511(main,snapshot,previous=None):
 - **—**는 자료가 부족하거나 비교하기 어려운 경우입니다. 전년 대비 변화는 직전 회계연도와 비교합니다.""")
         st.caption(f'시총 자료 기준일 {snapshot["day"]} · 조회 시세는 약 30분, 연간 재무제표는 1시간, SEC 공시는 하루 동안 보관합니다. 시세 조회가 불완전하면 3분 뒤 다시 조회할 수 있습니다. 정상 조회한 시세와 추정치는 서버에 종목별로 임시 보관하며 미국 기준 7일 이내 값만 사용합니다. 비자와 버크셔 해서웨이는 종류별 공시를 확인해 저장한 값입니다.')
         st.markdown(f"[{main} 재무제표 · Yahoo Finance](https://finance.yahoo.com/quote/{main}/financials/)")
-    if st.button("기업 자료 다시 조회",icon=":material/refresh:"):
+    if st.button("기업 자료 다시 조회"):
         company56.clear(main)
         st.session_state["focus516" if st.session_state.get("sector516") else "focus511"]=True
         load_eps57.clear(main)
